@@ -1,0 +1,49 @@
+{
+  "variants": [
+    {
+      "id": "RIICHI",
+      "displayName": "立直麻将",
+      "matchLabel": "四人 - 东南",
+      "roundCycle": "半庄",
+      "supportsBust": true,
+      "supportsRenchan": true,
+      "supportsHonba": true,
+      "supportsKyotaku": true,
+      "tileConfig": {
+        "useAkaDora": true,
+        "useFlowerTiles": false,
+        "useHonorTiles": true
+      }
+    },
+    {
+      "id": "GUOBIAO",
+      "displayName": "国标麻将",
+      "matchLabel": "四人 - 全庄",
+      "roundCycle": "全庄",
+      "supportsBust": false,
+      "supportsRenchan": false,
+      "supportsHonba": false,
+      "supportsKyotaku": false,
+      "tileConfig": {
+        "useAkaDora": false,
+        "useFlowerTiles": true,
+        "useHonorTiles": true
+      }
+    },
+    {
+      "id": "SICHUAN",
+      "displayName": "川麻",
+      "matchLabel": "四人 - 东风",
+      "roundCycle": "东风",
+      "supportsBust": false,
+      "supportsRenchan": false,
+      "supportsHonba": false,
+      "supportsKyotaku": false,
+      "tileConfig": {
+        "useAkaDora": false,
+        "useFlowerTiles": false,
+        "useHonorTiles": false
+      }
+    }
+  ]
+}
