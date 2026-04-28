@@ -37,6 +37,10 @@ public interface MultiPlayerTableRuntime {
 
     boolean isLocalRiichiDiscardOption(int handIndex, boolean drawnTile);
 
+    boolean isLocalPseudoRiichiArmed();
+
+    boolean isLocalPendingDiscardAfterCall();
+
     boolean hasPendingLocalDraw();
 
     void performPendingLocalDraw();
@@ -58,6 +62,8 @@ public interface MultiPlayerTableRuntime {
     void onOpponentHandClicked(TableSide side);
 
     void onOpponentHandTileClicked(TableSide side, int handIndex, boolean drawnTile);
+
+    boolean seatHasDrawnTile(TableSide side);
 
     List<Integer> getLocalCurrentTingTiles();
 
@@ -99,6 +105,8 @@ public interface MultiPlayerTableRuntime {
 
     TableSide getCurrentTurnSide();
 
+    TableSide getActionPromptSide();
+
     TableSide getLastActionSide();
 
     MultiPlayerActionType getLastActionType();
@@ -108,6 +116,8 @@ public interface MultiPlayerTableRuntime {
     int getLastDiscardHandIndex();
 
     boolean wasLastDiscardDrawnTile();
+
+    Integer getLastDiscardTile();
 
     boolean isDebugRoundLoaded();
 }

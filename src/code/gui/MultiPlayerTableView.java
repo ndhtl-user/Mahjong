@@ -158,9 +158,9 @@ public class MultiPlayerTableView extends StackPane {
     private final Label centerPrimaryLabel = new Label();
     private final Label centerSecondaryLabel = new Label();
     private final PauseTransition scoreDiffResetTransition = new PauseTransition(Duration.seconds(3));
-    private final PauseTransition aiDrawPauseTransition = new PauseTransition(Duration.millis(1500));
-    private final PauseTransition aiDiscardPauseTransition = new PauseTransition(Duration.millis(480));
-    private final PauseTransition localDrawPauseTransition = new PauseTransition(Duration.millis(1500));
+    private final PauseTransition aiDrawPauseTransition = new PauseTransition(Duration.millis(480));
+    private final PauseTransition aiDiscardPauseTransition = new PauseTransition(Duration.millis(1500));
+    private final PauseTransition localDrawPauseTransition = new PauseTransition(Duration.millis(480));
     private final PauseTransition localRiichiAutoDiscardPauseTransition = new PauseTransition(Duration.millis(650));
     private final PauseTransition resultOverlayAutoCloseTransition = new PauseTransition(Duration.seconds(5));
     private final PauseTransition settlementRevealDelayTransition = new PauseTransition(Duration.seconds(3));
@@ -1815,12 +1815,14 @@ public class MultiPlayerTableView extends StackPane {
         tileView.setFitWidth(SELF_TILE_WIDTH);
         tileView.setFitHeight(SELF_TILE_HEIGHT);
         tileView.setPreserveRatio(true);
+        tileView.setMouseTransparent(true);
         StackPane hitBox = new StackPane(tileView);
         hitBox.setAlignment(Pos.BOTTOM_CENTER);
         hitBox.setPrefSize(SELF_TILE_WIDTH, SELF_TILE_HEIGHT + 12);
         hitBox.setMinSize(SELF_TILE_WIDTH, SELF_TILE_HEIGHT + 12);
         hitBox.setMaxSize(SELF_TILE_WIDTH, SELF_TILE_HEIGHT + 12);
         hitBox.setPickOnBounds(true);
+        hitBox.setStyle(buildSelfTileBoxStyle(selectable));
         installSelfHandHoverBehavior(hitBox, tileView, selectable, handIndex, drawnTile);
         if (gameModel != null) {
             hitBox.setOnMouseClicked(event -> {
@@ -1839,6 +1841,23 @@ public class MultiPlayerTableView extends StackPane {
         return hitBox;
     }
 
+    private String buildSelfTileBoxStyle(boolean selectable) {
+        if (gameModel == null) {
+            return "-fx-background-color: transparent;";
+        }
+        boolean emphasizeSelection = gameModel.isLocalPseudoRiichiArmed()
+                || (gameModel.isLocalTurn() && gameModel.isLocalPendingDiscardAfterCall());
+        if (!emphasizeSelection) {
+            return "-fx-background-color: transparent;";
+        }
+        if (selectable) {
+            return "-fx-background-color: rgba(214,184,117,0.32);"
+                    + "-fx-border-color: #b07b2c; -fx-border-width: 2; -fx-border-radius: 6;"
+                    + "-fx-background-radius: 6;";
+        }
+        return "-fx-background-color: transparent; -fx-opacity: 0.46;";
+    }
+
     /**
      * 为多人模式自家手牌安装悬停上浮效果。
      *
@@ -1850,7 +1869,11 @@ public class MultiPlayerTableView extends StackPane {
             hoveredSelfHandIndex = handIndex;
             hoveredSelfDrawnTile = drawnTile;
             animatedNode.setTranslateY(-8);
-            showDiscardPreviewOnHover(handIndex, drawnTile);
+            if (selectable) {
+                showDiscardPreviewOnHover(handIndex, drawnTile);
+            } else if (!localTingPreviewPinned) {
+                hideCurrentLocalTingPreview();
+            }
         });
         hoverNode.setOnMouseExited(event -> {
             if (hoveredSelfHandIndex == handIndex && hoveredSelfDrawnTile == drawnTile) {
@@ -2236,6 +2259,14 @@ public class MultiPlayerTableView extends StackPane {
                 case BOTTOM -> selfHand;
             };
             playOpponentHandCutAnimation(handPane, getSeat(gameModel.getLastActionSide()), gameModel.getLastActionSide(), gameModel.getLastDiscardHandIndex());
+        } else if (gameModel.getLastActionSide() != TableSide.BOTTOM) {
+            Pane handPane = switch (gameModel.getLastActionSide()) {
+                case TOP -> topHand;
+                case RIGHT -> rightHand;
+                case LEFT -> leftHand;
+                case BOTTOM -> selfHand;
+            };
+            playOpponentTsumogiriAnimation(handPane, getSeat(gameModel.getLastActionSide()), gameModel.getLastActionSide(), gameModel.getLastDiscardTile());
         }
 
         Pane riverBox = findRiverBox(riverLayer, gameModel.getLastActionSide());
@@ -2289,6 +2320,44 @@ public class MultiPlayerTableView extends StackPane {
         fade.play();
     }
 
+    private void playOpponentTsumogiriAnimation(Pane handPane, PlayerSeatState seat, TableSide side, Integer tile) {
+        if (handPane == null || seat == null || tile == null) {
+            return;
+        }
+
+        Node ghost = createOpponentTsumogiriGhost(seat, side, tile);
+        if (ghost == null) {
+            return;
+        }
+        handPane.getChildren().add(ghost);
+
+        TranslateTransition translate = new TranslateTransition(Duration.millis(180), ghost);
+        switch (side) {
+            case TOP -> {
+                translate.setFromY(0);
+                translate.setToY(10);
+            }
+            case RIGHT -> {
+                translate.setFromX(0);
+                translate.setToX(-10);
+            }
+            case LEFT -> {
+                translate.setFromX(0);
+                translate.setToX(10);
+            }
+            default -> {
+                translate.setFromX(0);
+                translate.setToX(0);
+            }
+        }
+
+        FadeTransition fade = new FadeTransition(Duration.millis(220), ghost);
+        fade.setFromValue(1.0);
+        fade.setToValue(0.0);
+        fade.setOnFinished(event -> handPane.getChildren().remove(ghost));
+        new ParallelTransition(translate, fade).play();
+    }
+
     private Node createOpponentDiscardGhost(PlayerSeatState seat, TableSide side, int handIndex) {
         double x;
         double y;
@@ -2315,6 +2384,57 @@ public class MultiPlayerTableView extends StackPane {
         }
 
         return createOpponentBackTile(side, x, y, 0);
+    }
+
+    private Node createOpponentTsumogiriGhost(PlayerSeatState seat, TableSide side, Integer tile) {
+        int concealedCount = Math.min(13, seat.getConcealedTileCount());
+        double x;
+        double y;
+        double rotation;
+        switch (side) {
+            case TOP -> {
+                double startX = Math.max(0, (13 - concealedCount) * OPP_TILE_WIDTH);
+                x = startX - (OPP_TILE_WIDTH + OPP_DRAW_SEPARATION);
+                y = 0;
+                rotation = 180;
+            }
+            case RIGHT -> {
+                double startY = Math.max(0, (13 - concealedCount) * OPP_TILE_WIDTH);
+                x = 0;
+                y = startY - (OPP_TILE_WIDTH + OPP_DRAW_SEPARATION);
+                rotation = -90;
+            }
+            case LEFT -> {
+                x = 0;
+                y = concealedCount * OPP_TILE_WIDTH + OPP_DRAW_SEPARATION;
+                rotation = 90;
+            }
+            default -> {
+                return null;
+            }
+        }
+        return createOpponentGhostTile(side, tile, x, y, rotation);
+    }
+
+    private Node createOpponentGhostTile(TableSide side, int tile, double x, double y, double rotation) {
+        Node node;
+        if (!showOpponentHands) {
+            node = createOpponentBackTile(side, x, y, rotation);
+        } else {
+            ImageView tileView = new ImageView(imageRepository.getTileImage(tile));
+            tileView.setFitWidth(OPP_TILE_WIDTH);
+            tileView.setFitHeight(OPP_TILE_HEIGHT);
+            tileView.setPreserveRatio(true);
+            tileView.setRotate(rotation);
+            double width = Math.abs(rotation) == 90 ? OPP_TILE_HEIGHT : OPP_TILE_WIDTH;
+            double height = Math.abs(rotation) == 90 ? OPP_TILE_WIDTH : OPP_TILE_HEIGHT;
+            StackPane wrapper = new StackPane(tileView);
+            wrapper.setPrefSize(width, height);
+            wrapper.relocate(x, y);
+            node = wrapper;
+        }
+        node.setMouseTransparent(true);
+        return node;
     }
 
     /**
@@ -3021,9 +3141,9 @@ public class MultiPlayerTableView extends StackPane {
         Point2 center = resolveCenterPanelCenter();
         box.applyCss();
         box.layout();
-        double x = center.x - 145;
-        double y = center.y - 95;
-        box.relocate(x, y);
+        double width = box.prefWidth(-1);
+        double height = box.prefHeight(-1);
+        box.relocate(center.x - width / 2, center.y - height / 2);
         return box;
     }
 
@@ -3752,7 +3872,7 @@ public class MultiPlayerTableView extends StackPane {
                 side == TableSide.TOP || side == TableSide.BOTTOM ? 24 : 144);
         placeByOrigin(box, origin, offsetX, offsetY);
 
-        if (gameModel == null || gameModel.getCurrentTurnSide() != side) {
+        if (gameModel == null || gameModel.getActionPromptSide() != side) {
             box.setVisible(false);
             box.setManaged(false);
             return box;

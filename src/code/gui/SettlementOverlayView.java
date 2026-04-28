@@ -174,6 +174,7 @@ public class SettlementOverlayView extends StackPane {
         boolean showHan = settlementHanCard.isVisible();
         boolean showFu = settlementFuCard.isVisible();
         boolean showLimit = settlementLimitCard.isVisible();
+        boolean summaryOnly = !settlementYakuSection.isManaged();
         settlementHanCard.setVisible(false);
         settlementHanCard.setManaged(false);
         settlementFuCard.setVisible(false);
@@ -187,6 +188,29 @@ public class SettlementOverlayView extends StackPane {
 
         SequentialTransition sequence = new SequentialTransition();
         sequence.getChildren().add(new javafx.animation.PauseTransition(Duration.seconds(1)));
+        if (summaryOnly) {
+            javafx.animation.PauseTransition showPointsPause = new javafx.animation.PauseTransition(Duration.seconds(1));
+            showPointsPause.setOnFinished(event -> {
+                settlementPointCard.setVisible(true);
+                settlementPointCard.setManaged(true);
+            });
+            sequence.getChildren().add(showPointsPause);
+
+            javafx.animation.PauseTransition showLimitAndScorePause = new javafx.animation.PauseTransition(Duration.seconds(1));
+            showLimitAndScorePause.setOnFinished(event -> {
+                settlementLimitCard.setVisible(showLimit);
+                settlementLimitCard.setManaged(showLimit);
+                settlementScoreChangeCard.setVisible(true);
+                settlementScoreChangeCard.setManaged(true);
+                if (audioManager != null && showLimit) {
+                    audioManager.playPointVoice(settlementLimitLabel.getText());
+                }
+            });
+            sequence.getChildren().add(showLimitAndScorePause);
+            contentRevealAnimation = sequence;
+            contentRevealAnimation.playFromStart();
+            return;
+        }
         for (int i = 0; i < yakuNodes.size(); i++) {
             Node node = yakuNodes.get(i);
             ScoringItem scoringItem = i < currentSortedScoringItems.size() ? currentSortedScoringItems.get(i) : null;

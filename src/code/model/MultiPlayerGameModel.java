@@ -56,6 +56,8 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     private final List<TableSide> exhaustiveDrawTenpaiSides = new ArrayList<>();
     private int lastDiscardHandIndex = -1;
     private boolean lastDiscardWasDrawnTile = true;
+    private Integer lastDiscardTile;
+    private TableSide pendingNagashiManganWinnerSide;
 
     /**
      * 创建多人最小对局模型。
@@ -85,6 +87,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         settlementWinnerSide = null;
         settlementResult = new RiichiSettlementResult();
         settlementScoreDeltas.clear();
+        pendingNagashiManganWinnerSide = null;
         updateRoundLabel();
         applySeatWindsForDealer();
         clearLastAction();
@@ -118,6 +121,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         settlementWinnerSide = null;
         settlementResult = new RiichiSettlementResult();
         settlementScoreDeltas.clear();
+        pendingNagashiManganWinnerSide = null;
         pendingActionState.clear();
         localSameTurnFuriten = false;
         localRiichiFuriten = false;
@@ -229,6 +233,12 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
     public boolean isLocalRiichiDiscardOption(int handIndex, boolean drawnTile) {
         MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
+        if (localSeat.isPendingDiscardAfterCall()) {
+            if (drawnTile || handIndex < 0 || handIndex >= localSeat.getConcealedTiles().size()) {
+                return false;
+            }
+            return !localSeat.isRestrictedDiscardTileAfterCall(localSeat.getConcealedTiles().get(handIndex));
+        }
         if (!localSeat.isPseudoRiichiArmed()) {
             return true;
         }
@@ -335,6 +345,10 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         return getSeat(localPlayerSide).isPseudoRiichiArmed();
     }
 
+    public boolean isLocalPendingDiscardAfterCall() {
+        return getSeat(localPlayerSide).isPendingDiscardAfterCall();
+    }
+
     /**
      * 本家按下调试用伪立直按钮。
      */
@@ -366,6 +380,23 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
         MultiPlayerSeatModel seat = seats.get(side);
         return seat != null && seat.getDrawnTile() != null;
+    }
+
+    @Override
+    public TableSide getActionPromptSide() {
+        if (roundOver) {
+            return null;
+        }
+        for (TableSide side : List.of(TableSide.BOTTOM, TableSide.RIGHT, TableSide.TOP, TableSide.LEFT)) {
+            if (seatHasDrawnTile(side)) {
+                return side;
+            }
+        }
+        if ((lastActionType == MultiPlayerActionType.DISCARD || lastActionType == MultiPlayerActionType.RIICHI)
+                && lastActionSide != null) {
+            return lastActionSide;
+        }
+        return null;
     }
 
     /**
@@ -400,6 +431,13 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
      */
     public void advanceRoundFlow() {
         if (!roundOver) {
+            return;
+        }
+
+        if ("荒牌流局".equals(resultLabel) && pendingNagashiManganWinnerSide != null) {
+            TableSide winnerSide = pendingNagashiManganWinnerSide;
+            pendingNagashiManganWinnerSide = null;
+            finishNagashiMangan(winnerSide);
             return;
         }
 
@@ -462,6 +500,11 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         if (handIndex < 0 || handIndex >= localSeat.getConcealedTiles().size()) {
             return;
         }
+        if (localSeat.isPendingDiscardAfterCall()
+                && localSeat.isRestrictedDiscardTileAfterCall(localSeat.getConcealedTiles().get(handIndex))) {
+            message = "当前禁止食替";
+            return;
+        }
         if (localSeat.isPseudoRiichiArmed() && !isLocalRiichiDiscardOption(handIndex, false)) {
             message = "这张牌不能用于立直";
             return;
@@ -482,6 +525,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             message = "你打出了 " + TilePrinter.toString(discarded);
             lastActionType = MultiPlayerActionType.DISCARD;
         }
+        lastDiscardTile = discarded;
         updateLastAction(localPlayerSide, lastActionType);
         pendingActionState.clear();
         advanceToNextTurn();
@@ -515,6 +559,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             message = "你模切了 " + TilePrinter.toString(discarded);
             lastActionType = MultiPlayerActionType.DISCARD;
         }
+        lastDiscardTile = discarded;
         updateLastAction(localPlayerSide, lastActionType);
         pendingActionState.clear();
         advanceToNextTurn();
@@ -559,6 +604,11 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
     public boolean wasLastDiscardDrawnTile() {
         return lastDiscardWasDrawnTile;
+    }
+
+    @Override
+    public Integer getLastDiscardTile() {
+        return lastDiscardTile;
     }
 
     /**
@@ -630,6 +680,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             message = seat.getName() + " 打出了 " + TilePrinter.toString(discarded);
             lastActionType = MultiPlayerActionType.DISCARD;
         }
+        lastDiscardTile = discarded;
         updateLastAction(currentTurnSide, lastActionType);
         if (!openPendingActionWindowIfNeeded(currentTurnSide, discarded)) {
             advanceToNextTurn();
@@ -691,6 +742,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             message = seat.getName() + " 打出了 " + TilePrinter.toString(discarded);
             lastActionType = MultiPlayerActionType.DISCARD;
         }
+        lastDiscardTile = discarded;
         updateLastAction(currentTurnSide, lastActionType);
         if (!openPendingActionWindowIfNeeded(currentTurnSide, discarded)) {
             advanceToNextTurn();
@@ -1461,6 +1513,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         meldTiles.add(discardedTile);
         meldTiles.sort((a, b) -> Integer.compare(TileCatalog.getSortKey(a), TileCatalog.getSortKey(b)));
         localSeat.addOpenMeld(new OpenMeld(meldTiles, "吃@" + discardedSide.name()));
+        localSeat.setRestrictedDiscardTilesAfterCall(buildChiRestrictedDiscards(discardedTile, normalizedSequence));
         localSeat.beginDiscardAfterCall();
         currentTurnSide = localPlayerSide;
         pendingActionState.clear();
@@ -1497,6 +1550,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         meldTiles.sort((a, b) -> Integer.compare(TileCatalog.getSortKey(a), TileCatalog.getSortKey(b)));
         localSeat.addOpenMeld(new OpenMeld(meldTiles, "碰@" + discardedSide.name()));
         updateLiabilityAfterPon(localSeat, discardedSide, discardedTile);
+        localSeat.setRestrictedDiscardTilesAfterCall(List.of(TileCatalog.normalizeForRiichi(discardedTile)));
         localSeat.beginDiscardAfterCall();
         currentTurnSide = localPlayerSide;
         pendingActionState.clear();
@@ -1565,6 +1619,44 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
     private boolean canLocalChi(TableSide discardedSide, int discardedTile) {
         return !resolveChiPatternsForSide(discardedSide, discardedTile).isEmpty();
+    }
+
+    private List<Integer> buildChiRestrictedDiscards(int discardedTile, List<Integer> normalizedSequence) {
+        int normalizedDiscardedTile = TileCatalog.normalizeForRiichi(discardedTile);
+        List<Integer> fullSequence = new ArrayList<>(normalizedSequence);
+        fullSequence.add(normalizedDiscardedTile);
+        fullSequence.sort(Integer::compareTo);
+        if (fullSequence.size() != 3) {
+            return List.of(normalizedDiscardedTile);
+        }
+
+        int min = fullSequence.get(0);
+        int middle = fullSequence.get(1);
+        int max = fullSequence.get(2);
+        int suitBase = (min / 10) * 10;
+        List<Integer> restricted = new ArrayList<>();
+        restricted.add(normalizedDiscardedTile);
+        if (normalizedDiscardedTile == min) {
+            int upper = max + 1;
+            if (upper / 10 == suitBase / 10 && upper % 10 <= 9) {
+                restricted.add(upper);
+            }
+        } else if (normalizedDiscardedTile == max) {
+            int lower = min - 1;
+            if (lower / 10 == suitBase / 10 && lower % 10 >= 1) {
+                restricted.add(lower);
+            }
+        } else if (normalizedDiscardedTile == middle) {
+            int lower = min - 1;
+            int upper = max + 1;
+            if (lower / 10 == suitBase / 10 && lower % 10 >= 1) {
+                restricted.add(lower);
+            }
+            if (upper / 10 == suitBase / 10 && upper % 10 <= 9) {
+                restricted.add(upper);
+            }
+        }
+        return restricted;
     }
 
     private List<List<Integer>> resolveChiPatternsForSide(TableSide discardedSide, int discardedTile) {
@@ -2526,6 +2618,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         lastActionType = MultiPlayerActionType.NONE;
         lastDiscardHandIndex = -1;
         lastDiscardWasDrawnTile = true;
+        lastDiscardTile = null;
     }
 
     private void updateLastAction(TableSide side, MultiPlayerActionType type) {
@@ -2536,10 +2629,6 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
     private void finishExhaustiveDraw(String resultMessage) {
         TableSide nagashiWinner = resolveNagashiManganWinner();
-        if (nagashiWinner != null) {
-            finishNagashiMangan(nagashiWinner);
-            return;
-        }
         roundOver = true;
         matchFinished = false;
         resultLabel = "荒牌流局";
@@ -2547,18 +2636,23 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         settlementWinnerSide = null;
         settlementResult = new RiichiSettlementResult();
         exhaustiveDrawTenpaiSides.clear();
-        for (TableSide side : List.of(TableSide.TOP, TableSide.RIGHT, TableSide.BOTTOM, TableSide.LEFT)) {
-            MultiPlayerSeatModel seat = getSeat(side);
-            List<Integer> tingTiles = checker.getTingTiles(
-                    operator.toArrayForCheck(seat.getConcealedTiles(), null),
-                    seat.getFixedMeldCount()
-            );
-            if (!tingTiles.isEmpty()) {
-                exhaustiveDrawTenpaiSides.add(side);
+        pendingNagashiManganWinnerSide = nagashiWinner;
+        if (nagashiWinner == null) {
+            for (TableSide side : List.of(TableSide.TOP, TableSide.RIGHT, TableSide.BOTTOM, TableSide.LEFT)) {
+                MultiPlayerSeatModel seat = getSeat(side);
+                List<Integer> tingTiles = checker.getTingTiles(
+                        operator.toArrayForCheck(seat.getConcealedTiles(), null),
+                        seat.getFixedMeldCount()
+                );
+                if (!tingTiles.isEmpty()) {
+                    exhaustiveDrawTenpaiSides.add(side);
+                }
             }
         }
         settlementScoreDeltas.clear();
-        settlementScoreDeltas.putAll(buildExhaustiveDrawScoreDeltas(exhaustiveDrawTenpaiSides));
+        if (nagashiWinner == null) {
+            settlementScoreDeltas.putAll(buildExhaustiveDrawScoreDeltas(exhaustiveDrawTenpaiSides));
+        }
         message = resultMessage;
         pendingActionState.clear();
         clearLastAction();
@@ -2569,6 +2663,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         if (winnerSeat == null) {
             return;
         }
+        pendingNagashiManganWinnerSide = null;
         roundOver = true;
         matchFinished = false;
         resultLabel = "流局满贯";
@@ -2626,6 +2721,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     }
 
     private void finishAbortiveDraw(String label, String resultMessage) {
+        pendingNagashiManganWinnerSide = null;
         roundOver = true;
         matchFinished = false;
         resultLabel = label;

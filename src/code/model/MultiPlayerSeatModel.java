@@ -8,8 +8,10 @@ import win.*;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 /**
  * 表示多人对局中的单个座位运行时状态。
  */
@@ -37,6 +39,7 @@ public class MultiPlayerSeatModel {
     private boolean ippatsuEligible;
     private int riichiTileIndex = -1;
     private int plannedRiichiTurn = -1;
+    private final Set<Integer> restrictedDiscardTilesAfterCall = new HashSet<>();
 
     /**
      * 创建一个座位运行时模型。
@@ -276,6 +279,7 @@ public class MultiPlayerSeatModel {
         ippatsuEligible = false;
         riichiTileIndex = -1;
         plannedRiichiTurn = -1;
+        restrictedDiscardTilesAfterCall.clear();
     }
 
     /**
@@ -335,6 +339,7 @@ public class MultiPlayerSeatModel {
         concealedTiles.clear();
         operator.dealInitialHand(concealedTiles, wall);
         drawnTile = null;
+        restrictedDiscardTilesAfterCall.clear();
     }
 
     /**
@@ -346,6 +351,7 @@ public class MultiPlayerSeatModel {
     public void draw(TileOperator operator, Wall wall) {
         drawnTile = operator.drawTile(wall);
         pendingDiscardAfterCall = false;
+        restrictedDiscardTilesAfterCall.clear();
     }
 
     /**
@@ -356,6 +362,7 @@ public class MultiPlayerSeatModel {
     public void drawRinshan(Wall wall) {
         drawnTile = wall.drawRinshanTile();
         pendingDiscardAfterCall = false;
+        restrictedDiscardTilesAfterCall.clear();
     }
 
     /**
@@ -383,6 +390,7 @@ public class MultiPlayerSeatModel {
         appendRiverTile(discarded);
         drawnTile = null;
         pendingDiscardAfterCall = false;
+        restrictedDiscardTilesAfterCall.clear();
         return discarded;
     }
 
@@ -400,6 +408,7 @@ public class MultiPlayerSeatModel {
         appendRiverTile(discarded);
         drawnTile = null;
         pendingDiscardAfterCall = false;
+        restrictedDiscardTilesAfterCall.clear();
         return discarded;
     }
 
@@ -419,6 +428,7 @@ public class MultiPlayerSeatModel {
         int discarded = concealedTiles.remove(index);
         appendRiverTile(discarded);
         pendingDiscardAfterCall = false;
+        restrictedDiscardTilesAfterCall.clear();
         return discarded;
     }
 
@@ -608,6 +618,22 @@ public class MultiPlayerSeatModel {
     public void beginDiscardAfterCall() {
         pendingDiscardAfterCall = true;
         drawnTile = null;
+    }
+
+    public void setRestrictedDiscardTilesAfterCall(List<Integer> normalizedTiles) {
+        restrictedDiscardTilesAfterCall.clear();
+        if (normalizedTiles == null) {
+            return;
+        }
+        for (Integer normalizedTile : normalizedTiles) {
+            if (normalizedTile != null) {
+                restrictedDiscardTilesAfterCall.add(normalizedTile);
+            }
+        }
+    }
+
+    public boolean isRestrictedDiscardTileAfterCall(int tile) {
+        return restrictedDiscardTilesAfterCall.contains(TileCatalog.normalizeForRiichi(tile));
     }
 
     public boolean canDebugAddOpenMeld(int tileCount) {
