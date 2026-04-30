@@ -1,6 +1,8 @@
 package gui;
 
 import javafx.animation.FadeTransition;
+import javafx.animation.Animation;
+import javafx.animation.PauseTransition;
 import javafx.animation.ParallelTransition;
 import javafx.animation.ScaleTransition;
 import javafx.animation.SequentialTransition;
@@ -13,6 +15,7 @@ import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -49,7 +52,7 @@ public class SettlementOverlayView extends StackPane {
     private final Label settlementFuValueLabel = new Label("0");
     private final Label settlementPointValueLabel = new Label("0");
     private final Label settlementLimitLabel = new Label();
-    private final VBox settlementScoreChangeBox = new VBox(8);
+    private final GridPane settlementScoreChangeBox = new GridPane();
     private final Button settlementPeekButton = new Button("👁");
     private final VBox settlementHanCard = new VBox();
     private final VBox settlementFuCard = new VBox();
@@ -60,7 +63,8 @@ public class SettlementOverlayView extends StackPane {
     private final VBox settlementDoraSection = new VBox(8);
     private final VBox settlementYakuSection = new VBox(10);
     private final HBox settlementLowerRow = new HBox(28);
-    private SequentialTransition contentRevealAnimation;
+    private Animation contentRevealAnimation;
+    private int contentRevealSerial;
     private List<ScoringItem> currentSortedScoringItems = List.of();
     private Wind currentSeatWind = Wind.EAST;
     private Wind currentPrevailingWind = Wind.EAST;
@@ -115,12 +119,17 @@ public class SettlementOverlayView extends StackPane {
         settlementLimitLabel.getParent().setManaged(!settlementLimitLabel.getText().isEmpty());
         currentSortedScoringItems = sortSettlementItems(data.getScoringItems());
         settlementYakuPane.getChildren().setAll(createSettlementYakuNodes(currentSortedScoringItems));
-        settlementScoreChangeBox.getChildren().setAll(createScoreChangeNodes(data.getScoreChangeEntries()));
+        settlementScoreChangeBox.getChildren().clear();
+        List<Node> scoreChangeNodes = createScoreChangeNodes(data.getScoreChangeEntries());
+        for (int i = 0; i < scoreChangeNodes.size(); i++) {
+            settlementScoreChangeBox.add(scoreChangeNodes.get(i), i % 2, i / 2);
+        }
 
         boolean hasYakuman = data.getScoringItems().stream().anyMatch(ScoringItem::isYakuman);
+        boolean hideHanFu = hasYakuman || "流局满贯".equals(data.getMethodLabel());
         boolean summaryOnly = data.isSummaryOnly();
-        setScoreCardVisible(settlementHanValueLabel, !hasYakuman && !summaryOnly);
-        setScoreCardVisible(settlementFuValueLabel, !hasYakuman && !summaryOnly);
+        setScoreCardVisible(settlementHanValueLabel, !hideHanFu && !summaryOnly);
+        setScoreCardVisible(settlementFuValueLabel, !hideHanFu && !summaryOnly);
         settlementHandSection.setVisible(!summaryOnly);
         settlementHandSection.setManaged(!summaryOnly);
         settlementDoraSection.setVisible(!summaryOnly);
@@ -164,6 +173,8 @@ public class SettlementOverlayView extends StackPane {
         if (contentRevealAnimation != null) {
             contentRevealAnimation.stop();
         }
+        contentRevealSerial++;
+        int revealSerial = contentRevealSerial;
 
         List<Node> yakuNodes = new ArrayList<>(settlementYakuPane.getChildren());
         for (Node node : yakuNodes) {
@@ -171,37 +182,32 @@ public class SettlementOverlayView extends StackPane {
             node.setTranslateX(36);
         }
 
-        boolean showHan = settlementHanCard.isVisible();
-        boolean showFu = settlementFuCard.isVisible();
-        boolean showLimit = settlementLimitCard.isVisible();
+        boolean showHan = settlementHanCard.isManaged();
+        boolean showFu = settlementFuCard.isManaged();
+        boolean showLimit = settlementLimitCard.isManaged();
         boolean summaryOnly = !settlementYakuSection.isManaged();
-        settlementHanCard.setVisible(false);
-        settlementHanCard.setManaged(false);
-        settlementFuCard.setVisible(false);
-        settlementFuCard.setManaged(false);
-        settlementPointCard.setVisible(false);
-        settlementPointCard.setManaged(false);
-        settlementLimitCard.setVisible(false);
-        settlementLimitCard.setManaged(false);
-        settlementScoreChangeCard.setVisible(false);
-        settlementScoreChangeCard.setManaged(false);
+        prepareRevealNode(settlementHanCard, showHan);
+        prepareRevealNode(settlementFuCard, showFu);
+        prepareRevealNode(settlementPointCard, true);
+        prepareRevealNode(settlementLimitCard, showLimit);
+        prepareRevealNode(settlementScoreChangeCard, true);
 
         SequentialTransition sequence = new SequentialTransition();
         sequence.getChildren().add(new javafx.animation.PauseTransition(Duration.seconds(1)));
         if (summaryOnly) {
             javafx.animation.PauseTransition showPointsPause = new javafx.animation.PauseTransition(Duration.seconds(1));
             showPointsPause.setOnFinished(event -> {
-                settlementPointCard.setVisible(true);
-                settlementPointCard.setManaged(true);
+                setRevealNodeVisible(settlementPointCard, true);
+                if (audioManager != null && !currentSortedScoringItems.isEmpty()) {
+                    audioManager.playYakuVoice(currentSortedScoringItems.get(0), currentSeatWind, currentPrevailingWind, currentSortedScoringItems);
+                }
             });
             sequence.getChildren().add(showPointsPause);
 
             javafx.animation.PauseTransition showLimitAndScorePause = new javafx.animation.PauseTransition(Duration.seconds(1));
             showLimitAndScorePause.setOnFinished(event -> {
-                settlementLimitCard.setVisible(showLimit);
-                settlementLimitCard.setManaged(showLimit);
-                settlementScoreChangeCard.setVisible(true);
-                settlementScoreChangeCard.setManaged(true);
+                setRevealNodeVisible(settlementLimitCard, showLimit);
+                setRevealNodeVisible(settlementScoreChangeCard, true);
                 if (audioManager != null && showLimit) {
                     audioManager.playPointVoice(settlementLimitLabel.getText());
                 }
@@ -211,60 +217,89 @@ public class SettlementOverlayView extends StackPane {
             contentRevealAnimation.playFromStart();
             return;
         }
-        for (int i = 0; i < yakuNodes.size(); i++) {
-            Node node = yakuNodes.get(i);
-            ScoringItem scoringItem = i < currentSortedScoringItems.size() ? currentSortedScoringItems.get(i) : null;
-            FadeTransition fade = new FadeTransition(Duration.seconds(0.5), node);
-            fade.setFromValue(0.0);
-            fade.setToValue(1.0);
-            TranslateTransition slide = new TranslateTransition(Duration.seconds(0.5), node);
-            slide.setFromX(36);
-            slide.setToX(0);
-            ParallelTransition reveal = new ParallelTransition(fade, slide);
-            reveal.setOnFinished(event -> {
-                if (audioManager != null) {
-                    audioManager.playYakuVoice(scoringItem, currentSeatWind, currentPrevailingWind, currentSortedScoringItems);
-                }
-            });
-            sequence.getChildren().add(reveal);
-            sequence.getChildren().add(new javafx.animation.PauseTransition(Duration.seconds(1)));
-        }
-
-        javafx.animation.PauseTransition showHanFuPause = new javafx.animation.PauseTransition(Duration.seconds(1));
-        showHanFuPause.setOnFinished(event -> {
-            settlementHanCard.setVisible(showHan);
-            settlementHanCard.setManaged(showHan);
-            settlementFuCard.setVisible(showFu);
-            settlementFuCard.setManaged(showFu);
-        });
-        sequence.getChildren().add(showHanFuPause);
-
-        javafx.animation.PauseTransition showPointsPause = new javafx.animation.PauseTransition(Duration.seconds(1));
-        showPointsPause.setOnFinished(event -> {
-            settlementPointCard.setVisible(true);
-            settlementPointCard.setManaged(true);
-        });
-        sequence.getChildren().add(showPointsPause);
-
-        javafx.animation.PauseTransition showLimitAndScorePause = new javafx.animation.PauseTransition(Duration.seconds(1));
-        showLimitAndScorePause.setOnFinished(event -> {
-            settlementLimitCard.setVisible(showLimit);
-            settlementLimitCard.setManaged(showLimit);
-            settlementScoreChangeCard.setVisible(true);
-            settlementScoreChangeCard.setManaged(true);
-            if (audioManager != null && showLimit) {
-                audioManager.playPointVoice(settlementLimitLabel.getText());
-            }
-        });
-        sequence.getChildren().add(showLimitAndScorePause);
-        contentRevealAnimation = sequence;
+        PauseTransition startPause = new PauseTransition(Duration.seconds(1));
+        startPause.setOnFinished(event -> playYakuRevealStep(yakuNodes, 0, showHan, showFu, showLimit, revealSerial));
+        contentRevealAnimation = startPause;
         contentRevealAnimation.playFromStart();
     }
 
     public Duration getContentRevealDuration() {
         int yakuCount = settlementYakuPane.getChildren().size();
-        double totalSeconds = 1.0 + yakuCount * 1.5 + 3.0;
+        double totalSeconds = 1.0 + yakuCount * 2.0 + 3.0;
         return Duration.seconds(totalSeconds);
+    }
+
+    private void playYakuRevealStep(List<Node> yakuNodes, int index, boolean showHan, boolean showFu, boolean showLimit, int revealSerial) {
+        if (revealSerial != contentRevealSerial || !isVisible()) {
+            return;
+        }
+        if (index >= yakuNodes.size()) {
+            SequentialTransition tailSequence = new SequentialTransition();
+            javafx.animation.PauseTransition showHanFuPause = new javafx.animation.PauseTransition(Duration.seconds(1));
+            showHanFuPause.setOnFinished(event -> {
+                if (revealSerial != contentRevealSerial) {
+                    return;
+                }
+                setRevealNodeVisible(settlementHanCard, showHan);
+                setRevealNodeVisible(settlementFuCard, showFu);
+            });
+            tailSequence.getChildren().add(showHanFuPause);
+
+            javafx.animation.PauseTransition showPointsPause = new javafx.animation.PauseTransition(Duration.seconds(1));
+            showPointsPause.setOnFinished(event -> {
+                if (revealSerial != contentRevealSerial) {
+                    return;
+                }
+                setRevealNodeVisible(settlementPointCard, true);
+            });
+            tailSequence.getChildren().add(showPointsPause);
+
+            javafx.animation.PauseTransition showLimitAndScorePause = new javafx.animation.PauseTransition(Duration.seconds(1));
+            showLimitAndScorePause.setOnFinished(event -> {
+                if (revealSerial != contentRevealSerial) {
+                    return;
+                }
+                setRevealNodeVisible(settlementLimitCard, showLimit);
+                setRevealNodeVisible(settlementScoreChangeCard, true);
+                if (audioManager != null && showLimit) {
+                    audioManager.playPointVoice(settlementLimitLabel.getText());
+                }
+            });
+            tailSequence.getChildren().add(showLimitAndScorePause);
+            contentRevealAnimation = tailSequence;
+            tailSequence.playFromStart();
+            return;
+        }
+
+        Node node = yakuNodes.get(index);
+        ScoringItem scoringItem = index < currentSortedScoringItems.size() ? currentSortedScoringItems.get(index) : null;
+        FadeTransition fade = new FadeTransition(Duration.seconds(0.5), node);
+        fade.setFromValue(0.0);
+        fade.setToValue(1.0);
+        TranslateTransition slide = new TranslateTransition(Duration.seconds(0.5), node);
+        slide.setFromX(36);
+        slide.setToX(0);
+        ParallelTransition reveal = new ParallelTransition(fade, slide);
+        reveal.setOnFinished(event -> {
+            if (revealSerial != contentRevealSerial) {
+                return;
+            }
+            if (audioManager != null) {
+                audioManager.playYakuVoice(scoringItem, currentSeatWind, currentPrevailingWind, currentSortedScoringItems, () -> {
+                    PauseTransition nextPause = new PauseTransition(Duration.seconds(0.5));
+                    nextPause.setOnFinished(pauseEvent -> playYakuRevealStep(yakuNodes, index + 1, showHan, showFu, showLimit, revealSerial));
+                    contentRevealAnimation = nextPause;
+                    nextPause.playFromStart();
+                });
+            } else {
+                PauseTransition nextPause = new PauseTransition(Duration.seconds(0.5));
+                nextPause.setOnFinished(pauseEvent -> playYakuRevealStep(yakuNodes, index + 1, showHan, showFu, showLimit, revealSerial));
+                contentRevealAnimation = nextPause;
+                nextPause.playFromStart();
+            }
+        });
+        contentRevealAnimation = reveal;
+        reveal.playFromStart();
     }
 
     private void buildLayout() {
@@ -398,13 +433,15 @@ public class SettlementOverlayView extends StackPane {
         titleLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 14));
         titleLabel.setStyle("-fx-text-fill: #eef8ff;");
 
-        settlementScoreChangeBox.setAlignment(Pos.CENTER_LEFT);
+        settlementScoreChangeBox.setAlignment(Pos.CENTER);
+        settlementScoreChangeBox.setHgap(10);
+        settlementScoreChangeBox.setVgap(10);
 
         settlementScoreChangeCard.getChildren().setAll(titleLabel, settlementScoreChangeBox);
         settlementScoreChangeCard.setAlignment(Pos.TOP_LEFT);
         settlementScoreChangeCard.setPadding(new Insets(10, 14, 10, 14));
         settlementScoreChangeCard.setStyle("-fx-background-color: rgba(255,255,255,0.18); -fx-background-radius: 10;");
-        settlementScoreChangeCard.setMinWidth(220);
+        settlementScoreChangeCard.setMinWidth(260);
         return settlementScoreChangeCard;
     }
 
@@ -437,17 +474,29 @@ public class SettlementOverlayView extends StackPane {
         List<Node> nodes = new ArrayList<>();
         for (SettlementOverlayData.ScoreChangeEntry entry : entries) {
             Label scoreLabel = new Label(entry.getLabel() + "  " + entry.getScore());
-            scoreLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 15));
+            scoreLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 14));
             scoreLabel.setStyle("-fx-text-fill: #ffffff;");
+            scoreLabel.setWrapText(true);
+            scoreLabel.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+            scoreLabel.setAlignment(Pos.CENTER);
+            scoreLabel.setMaxWidth(Double.MAX_VALUE);
 
             String deltaText = entry.getDelta() > 0 ? "+" + entry.getDelta() : String.valueOf(entry.getDelta());
             Label deltaLabel = new Label(deltaText);
-            deltaLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 14));
+            deltaLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 13));
             String deltaColor = entry.getDelta() > 0 ? "#6fe27c" : (entry.getDelta() < 0 ? "#ff7474" : "#e6edf7");
             deltaLabel.setStyle("-fx-text-fill: " + deltaColor + ";");
+            deltaLabel.setAlignment(Pos.CENTER);
+            deltaLabel.setMaxWidth(Double.MAX_VALUE);
 
             VBox row = new VBox(2, scoreLabel, deltaLabel);
-            row.setAlignment(Pos.CENTER_LEFT);
+            row.setAlignment(Pos.CENTER);
+            row.setPrefWidth(108);
+            row.setMinWidth(108);
+            row.setPadding(new Insets(8, 10, 8, 10));
+            row.setStyle("-fx-background-color: rgba(0,0,0,0.18); "
+                    + "-fx-border-color: rgba(255,255,255,0.18); -fx-border-width: 1; "
+                    + "-fx-background-radius: 8; -fx-border-radius: 8;");
             nodes.add(row);
         }
         return nodes;
@@ -460,6 +509,31 @@ public class SettlementOverlayView extends StackPane {
         Node card = valueLabel.getParent();
         card.setVisible(visible);
         card.setManaged(visible);
+        card.setOpacity(visible ? 1.0 : 0.0);
+    }
+
+    private void prepareRevealNode(Node node, boolean keepLayout) {
+        if (node == null) {
+            return;
+        }
+        if (keepLayout) {
+            node.setVisible(true);
+            node.setManaged(true);
+            node.setOpacity(0.0);
+            return;
+        }
+        node.setVisible(false);
+        node.setManaged(false);
+        node.setOpacity(0.0);
+    }
+
+    private void setRevealNodeVisible(Node node, boolean visible) {
+        if (node == null) {
+            return;
+        }
+        node.setVisible(visible);
+        node.setManaged(visible);
+        node.setOpacity(visible ? 1.0 : 0.0);
     }
 
     private List<Node> createSettlementYakuNodes(List<ScoringItem> scoringItems) {

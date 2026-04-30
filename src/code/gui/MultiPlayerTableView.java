@@ -14,6 +14,7 @@ import javafx.animation.PauseTransition;
 import javafx.animation.ScaleTransition;
 import javafx.animation.SequentialTransition;
 import javafx.animation.TranslateTransition;
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
@@ -24,6 +25,7 @@ import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.AnchorPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
@@ -32,6 +34,7 @@ import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Polygon;
 import javafx.scene.shape.Rectangle;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.transform.Scale;
@@ -62,9 +65,11 @@ public class MultiPlayerTableView extends StackPane {
     private static final double OPP_DRAW_SEPARATION = 10;
     private static final double CENTER_PANEL_SCALE = 1.35;
     private static final int RIVER_COLUMNS = 6;
-    private static final int RIVER_ROWS = 3;
+    private static final int RIVER_BASE_ROWS = 3;
+    private static final int RIVER_MAX_ROWS = 4;
     private static final double CENTER_PANEL_WIDTH = 340 * CENTER_PANEL_SCALE;
     private static final double CENTER_PANEL_HEIGHT = 300 * CENTER_PANEL_SCALE;
+    private static final double TABLE_CENTER_OFFSET_Y = 43;
     private static final double RIVER_LAYER_WIDTH = 760;
     private static final double RIVER_LAYER_HEIGHT = 560;
     private static final double HAND_BAND_TOP_Y = 958;
@@ -79,7 +84,7 @@ public class MultiPlayerTableView extends StackPane {
     private static final double OPEN_MELD_SIDEWAYS_HEIGHT = 44;
     private static final double OPEN_MELD_GROUP_GAP = 10;
     private static final double TOP_HAND_LEFT = 735;
-    private static final double TOP_HAND_TOP = 64;
+    private static final double TOP_HAND_TOP = 44;
     private static final double RIGHT_HAND_LEFT = 1620;
     private static final double RIGHT_HAND_TOP = 268;
     private static final double LEFT_HAND_LEFT = 180;
@@ -163,6 +168,7 @@ public class MultiPlayerTableView extends StackPane {
     private final PauseTransition localDrawPauseTransition = new PauseTransition(Duration.millis(480));
     private final PauseTransition localRiichiAutoDiscardPauseTransition = new PauseTransition(Duration.millis(650));
     private final PauseTransition resultOverlayAutoCloseTransition = new PauseTransition(Duration.seconds(5));
+    private final PauseTransition drawResultScoreRevealTransition = new PauseTransition(Duration.seconds(5));
     private final PauseTransition settlementRevealDelayTransition = new PauseTransition(Duration.seconds(3));
     private final PauseTransition settlementAutoCloseTransition = new PauseTransition(Duration.seconds(10));
     private final StackPane resultOverlay = new StackPane();
@@ -183,9 +189,14 @@ public class MultiPlayerTableView extends StackPane {
     private Animation resultEntranceAnimation;
     private final SettlementOverlayView settlementOverlayView;
     private int lastHandledActionSerial = -1;
+    private int lastAnimatedActionSerial = -1;
+    private int lastHandledQueuedVoiceSerial = -1;
+    private PauseTransition localTingInfoHoldTransition;
     private HBox localTingPreviewBox;
     private HBox localTingPreviewWrapper;
+    private Button currentLocalTingInfoButton;
     private boolean localTingPreviewPinned;
+    private boolean localTingInfoHoldActive;
     private int hoveredSelfHandIndex = Integer.MIN_VALUE;
     private boolean hoveredSelfDrawnTile;
     private boolean chiSelectionExpanded;
@@ -194,9 +205,13 @@ public class MultiPlayerTableView extends StackPane {
     private boolean showOpponentHands;
     private boolean allowOpponentHandControl;
     private boolean settingsPanelVisible;
+    private boolean kanSettingsSubmenuVisible;
+    private boolean abortiveDrawSettingsSubmenuVisible;
     private boolean openingDealAnimationRunning;
     private Pane openingDealLayer;
     private boolean resultOverlayWasVisible;
+    private boolean refreshingFromModel;
+    private boolean drawResultScoreVisible;
 
     /**
      * 创建多人麻将桌面骨架。
@@ -213,6 +228,7 @@ public class MultiPlayerTableView extends StackPane {
         this.wallDebugDialog = new MultiPlayerWallDebugDialog(imageRepository);
         this.settlementOverlayView = new SettlementOverlayView(imageRepository, audioManager);
         this.settlementOverlayView.setOnConfirm(this::hideSettlementOverlay);
+        configureGlobalTingPreviewHoldHandlers();
 
         scoreDiffResetTransition.setOnFinished(event -> {
             showScoreDiff = false;
@@ -240,6 +256,7 @@ public class MultiPlayerTableView extends StackPane {
         this.wallDebugDialog = new MultiPlayerWallDebugDialog(imageRepository);
         this.settlementOverlayView = new SettlementOverlayView(imageRepository, audioManager);
         this.settlementOverlayView.setOnConfirm(this::hideSettlementOverlay);
+        configureGlobalTingPreviewHoldHandlers();
 
         scoreDiffResetTransition.setOnFinished(event -> {
             showScoreDiff = false;
@@ -284,17 +301,20 @@ public class MultiPlayerTableView extends StackPane {
         AnchorPane.setTopAnchor(tableInner, 180.0);
 
         StackPane centerPanel = createCenterPanel();
-        positionAroundTableCenter(centerPanel, 0, 18, CENTER_PANEL_WIDTH, CENTER_PANEL_HEIGHT);
+        positionAroundTableCenter(centerPanel, 0, TABLE_CENTER_OFFSET_Y, CENTER_PANEL_WIDTH, CENTER_PANEL_HEIGHT);
 
         Pane riverLayer = createRiverLayer();
-        positionAroundTableCenter(riverLayer, 0, 18, RIVER_LAYER_WIDTH, RIVER_LAYER_HEIGHT);
+        positionAroundTableCenter(riverLayer, 0, TABLE_CENTER_OFFSET_Y, RIVER_LAYER_WIDTH, RIVER_LAYER_HEIGHT);
 
         VBox doraPanel = createDoraPanel();
         AnchorPane.setLeftAnchor(doraPanel, 18.0);
         AnchorPane.setTopAnchor(doraPanel, 38.0);
 
         Button backButton = createTopButton("返回");
-        backButton.setOnAction(event -> onBackToMenu.run());
+        backButton.setOnAction(event -> {
+            stopAllMultiplayerFeedback();
+            onBackToMenu.run();
+        });
         AnchorPane.setRightAnchor(backButton, 22.0);
         AnchorPane.setTopAnchor(backButton, 34.0);
 
@@ -306,11 +326,9 @@ public class MultiPlayerTableView extends StackPane {
         AnchorPane.setRightAnchor(settingsButton, 122.0);
         AnchorPane.setTopAnchor(settingsButton, 34.0);
 
-        Pane topHand = createOpponentHandStrip(TableSide.TOP, getSeat(TableSide.TOP));
-        AnchorPane.setLeftAnchor(topHand, TOP_HAND_LEFT);
-        AnchorPane.setTopAnchor(topHand, TOP_HAND_TOP);
-        topHand.setVisible(!openingDealAnimationRunning);
-        topHand.setManaged(!openingDealAnimationRunning);
+        Pane topHand = createTopHandPane(getSeat(TableSide.TOP));
+        topHand.setVisible(!openingDealAnimationRunning && topHand.isManaged());
+        topHand.setManaged(!openingDealAnimationRunning && topHand.isManaged());
 
         Pane topOpenTiles = createOpponentOpenTiles(TableSide.TOP, getSeat(TableSide.TOP));
         positionOpenTilesByHandCenter(topOpenTiles, TableSide.TOP);
@@ -335,20 +353,22 @@ public class MultiPlayerTableView extends StackPane {
         tingPanel.setVisible(!openingDealAnimationRunning && tingPanel.isManaged());
         tingPanel.setManaged(!openingDealAnimationRunning && tingPanel.isManaged());
 
-        Pane rightHand = createOpponentHandStrip(TableSide.RIGHT, getSeat(TableSide.RIGHT));
-        AnchorPane.setLeftAnchor(rightHand, RIGHT_HAND_LEFT);
-        AnchorPane.setTopAnchor(rightHand, RIGHT_HAND_TOP);
-        rightHand.setVisible(!openingDealAnimationRunning);
-        rightHand.setManaged(!openingDealAnimationRunning);
+        Label localFuritenLabel = createLocalFuritenLabel();
+        AnchorPane.setLeftAnchor(localFuritenLabel, HAND_BAND_LEFT_RESERVED_WIDTH + HAND_BAND_CONTENT_PADDING - 86.0);
+        AnchorPane.setTopAnchor(localFuritenLabel, HAND_BAND_TOP_Y + 34.0);
+        localFuritenLabel.setVisible(!openingDealAnimationRunning && localFuritenLabel.isManaged());
+        localFuritenLabel.setManaged(!openingDealAnimationRunning && localFuritenLabel.isManaged());
+
+        Pane rightHand = createRightHandPane(getSeat(TableSide.RIGHT));
+        rightHand.setVisible(!openingDealAnimationRunning && rightHand.isManaged());
+        rightHand.setManaged(!openingDealAnimationRunning && rightHand.isManaged());
 
         Pane rightOpenTiles = createOpponentOpenTiles(TableSide.RIGHT, getSeat(TableSide.RIGHT));
         positionOpenTilesByHandCenter(rightOpenTiles, TableSide.RIGHT);
 
-        Pane leftHand = createOpponentHandStrip(TableSide.LEFT, getSeat(TableSide.LEFT));
-        AnchorPane.setLeftAnchor(leftHand, LEFT_HAND_LEFT);
-        AnchorPane.setTopAnchor(leftHand, LEFT_HAND_TOP);
-        leftHand.setVisible(!openingDealAnimationRunning);
-        leftHand.setManaged(!openingDealAnimationRunning);
+        Pane leftHand = createLeftHandPane(getSeat(TableSide.LEFT));
+        leftHand.setVisible(!openingDealAnimationRunning && leftHand.isManaged());
+        leftHand.setManaged(!openingDealAnimationRunning && leftHand.isManaged());
 
         Pane leftOpenTiles = createOpponentOpenTiles(TableSide.LEFT, getSeat(TableSide.LEFT));
         positionOpenTilesByHandCenter(leftOpenTiles, TableSide.LEFT);
@@ -358,7 +378,7 @@ public class MultiPlayerTableView extends StackPane {
 
         VBox topSeat = createSeatBlock(getSeat(TableSide.TOP), Pos.CENTER);
         AnchorPane.setLeftAnchor(topSeat, 1380.0);
-        AnchorPane.setTopAnchor(topSeat, 88.0);
+        AnchorPane.setTopAnchor(topSeat, 68.0);
 
         VBox rightSeat = createSeatBlock(getSeat(TableSide.RIGHT), Pos.CENTER);
         AnchorPane.setLeftAnchor(rightSeat, 1718.0);
@@ -410,6 +430,7 @@ public class MultiPlayerTableView extends StackPane {
                 selfHand,
                 actionPanel,
                 tingPanel,
+                localFuritenLabel,
                 rightHand,
                 rightOpenTiles,
                 leftHand,
@@ -529,6 +550,10 @@ public class MultiPlayerTableView extends StackPane {
         });
 
         resultOverlayAutoCloseTransition.setOnFinished(event -> hideResultOverlay());
+        drawResultScoreRevealTransition.setOnFinished(event -> {
+            drawResultScoreVisible = true;
+            refreshResultOverlay();
+        });
         settlementRevealDelayTransition.setOnFinished(event -> showSettlementOverlayNow());
         settlementAutoCloseTransition.setOnFinished(event -> hideSettlementOverlay());
     }
@@ -768,17 +793,18 @@ public class MultiPlayerTableView extends StackPane {
      */
     private Pane createRiverBox(PlayerSeatState seat, TableSide side) {
         Pane riverBox = new Pane();
+        int riverRows = resolveRiverRowCount(seat);
         double slotWidth = isHorizontalRiver(side) ? RIVER_TILE_WIDTH : RIVER_TILE_HEIGHT;
         double slotHeight = isHorizontalRiver(side) ? RIVER_TILE_HEIGHT : RIVER_TILE_WIDTH;
-        double boxWidth = slotWidth * (isHorizontalRiver(side) ? RIVER_COLUMNS : RIVER_ROWS);
-        double boxHeight = slotHeight * (isHorizontalRiver(side) ? RIVER_ROWS : RIVER_COLUMNS);
+        double boxWidth = slotWidth * (isHorizontalRiver(side) ? RIVER_COLUMNS : riverRows);
+        double boxHeight = slotHeight * (isHorizontalRiver(side) ? riverRows : RIVER_COLUMNS);
         riverBox.setPrefSize(boxWidth, boxHeight);
 
         List<Integer> riverTiles = seat.getRiverTiles();
         for (int i = 0; i < riverTiles.size(); i++) {
             int localCol = i % RIVER_COLUMNS;
             int localRow = i / RIVER_COLUMNS;
-            if (localRow >= RIVER_ROWS) {
+            if (localRow >= riverRows) {
                 break;
             }
             boolean riichiTile = seat.getRiichiTileIndex() == i;
@@ -799,6 +825,12 @@ public class MultiPlayerTableView extends StackPane {
             riverBox.getChildren().add(tileNode);
         }
         return riverBox;
+    }
+
+    private int resolveRiverRowCount(PlayerSeatState seat) {
+        int tileCount = seat == null ? 0 : seat.getRiverTiles().size();
+        int requiredRows = (int) Math.ceil(tileCount / (double) RIVER_COLUMNS);
+        return Math.max(RIVER_BASE_ROWS, Math.min(RIVER_MAX_ROWS, requiredRows));
     }
 
     private double resolveRiichiTileOffsetX(TableSide side) {
@@ -1016,9 +1048,11 @@ public class MultiPlayerTableView extends StackPane {
         AnchorPane panel = new AnchorPane();
         panel.setPickOnBounds(false);
         panel.setPrefSize(DESIGN_WIDTH, DESIGN_HEIGHT);
+        currentLocalTingInfoButton = null;
+        boolean previewPinned = localTingPreviewPinned;
         localTingPreviewBox = null;
         localTingPreviewWrapper = null;
-        localTingPreviewPinned = false;
+        localTingPreviewPinned = previewPinned;
 
         if (gameModel == null) {
             panel.setVisible(false);
@@ -1027,26 +1061,17 @@ public class MultiPlayerTableView extends StackPane {
         }
 
         List<Integer> tingTiles = gameModel.getLocalCurrentTingTiles();
-        if (tingTiles.isEmpty()) {
-            panel.setVisible(false);
-            panel.setManaged(false);
-            return panel;
+        boolean shouldShowButton = !gameModel.isLocalTurn() && !tingTiles.isEmpty();
+        Button tingInfoButton = null;
+        if (shouldShowButton) {
+            tingInfoButton = new Button("!");
+            tingInfoButton.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 14));
+            tingInfoButton.setPrefSize(28, 28);
+            tingInfoButton.setStyle("-fx-background-color: #f2e6bf; -fx-text-fill: #6a4a17; "
+                    + "-fx-background-radius: 14; -fx-border-color: #9b7b35; -fx-border-width: 1.5; "
+                    + "-fx-border-radius: 14;");
+            currentLocalTingInfoButton = tingInfoButton;
         }
-
-        boolean furiten = gameModel.isLocalCurrentTingFuriten();
-
-        Label furitenLabel = new Label("振听");
-        furitenLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 28));
-        furitenLabel.setStyle("-fx-text-fill: #ffd36a; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 8, 0.2, 0, 1);");
-        furitenLabel.setVisible(furiten);
-        furitenLabel.setManaged(furiten);
-
-        Button tingInfoButton = new Button("!");
-        tingInfoButton.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 14));
-        tingInfoButton.setPrefSize(28, 28);
-        tingInfoButton.setStyle("-fx-background-color: #f2e6bf; -fx-text-fill: #6a4a17; "
-                + "-fx-background-radius: 14; -fx-border-color: #9b7b35; -fx-border-width: 1.5; "
-                + "-fx-border-radius: 14;");
 
         HBox previewBox = new HBox(10);
         previewBox.setAlignment(Pos.CENTER);
@@ -1067,35 +1092,52 @@ public class MultiPlayerTableView extends StackPane {
         localTingPreviewBox = previewBox;
         localTingPreviewWrapper = previewWrapper;
 
-        tingInfoButton.setOnAction(event -> {
-            if (localTingPreviewPinned && previewWrapper.isVisible()) {
-                localTingPreviewPinned = false;
-                hideLocalTingPreview(previewBox, previewWrapper);
-            } else {
-                localTingPreviewPinned = true;
-                populateCurrentLocalTingPreview(previewBox, previewWrapper, tingTiles, furiten);
-            }
-        });
+        if (localTingInfoHoldActive && !tingTiles.isEmpty()) {
+            localTingPreviewPinned = true;
+            populateCurrentLocalTingPreview(localTingPreviewBox, localTingPreviewWrapper, tingTiles, gameModel.isLocalCurrentTingFuriten());
+        }
+
+        if (tingInfoButton != null) {
+            Button currentButton = tingInfoButton;
+            tingInfoButton.setOnMousePressed(event -> beginLocalTingInfoHoldPreview(tingTiles));
+            tingInfoButton.setOnMouseEntered(event -> currentLocalTingInfoButton = currentButton);
+            tingInfoButton.focusedProperty().addListener((obs, oldValue, focused) -> {
+                if (!focused && !refreshingFromModel && !localTingInfoHoldActive) {
+                    cancelLocalTingInfoHoldPreview();
+                }
+            });
+        }
 
         Point2 center = resolveCenterPanelCenter();
         double previewTop = center.y + CENTER_PANEL_HEIGHT / 2.0 + 32;
         double buttonLeft = DESIGN_WIDTH * 0.95 - 14;
-        double furitenLeft = HAND_BAND_LEFT_RESERVED_WIDTH + HAND_BAND_CONTENT_PADDING - 90;
-        double furitenTop = HAND_BAND_TOP_Y + SELF_TILE_HEIGHT / 2.0 - 18;
         double buttonTop = DESIGN_HEIGHT * 0.90 - 14;
 
-        AnchorPane.setLeftAnchor(furitenLabel, furitenLeft);
-        AnchorPane.setTopAnchor(furitenLabel, furitenTop);
-        AnchorPane.setLeftAnchor(tingInfoButton, buttonLeft);
-        AnchorPane.setTopAnchor(tingInfoButton, buttonTop);
+        if (tingInfoButton != null) {
+            AnchorPane.setLeftAnchor(tingInfoButton, buttonLeft);
+            AnchorPane.setTopAnchor(tingInfoButton, buttonTop);
+        }
         AnchorPane.setLeftAnchor(previewWrapper, 0.0);
         AnchorPane.setRightAnchor(previewWrapper, 0.0);
         AnchorPane.setTopAnchor(previewWrapper, previewTop);
 
-        panel.getChildren().addAll(furitenLabel, tingInfoButton, previewWrapper);
+        if (tingInfoButton != null) {
+            panel.getChildren().add(tingInfoButton);
+        }
+        panel.getChildren().add(previewWrapper);
         panel.setVisible(true);
         panel.setManaged(true);
         return panel;
+    }
+
+    private Label createLocalFuritenLabel() {
+        Label label = new Label("振听");
+        boolean visible = gameModel != null && gameModel.isLocalCurrentTingFuriten();
+        label.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 26));
+        label.setStyle("-fx-text-fill: #ffe16b; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.62), 10, 0.25, 0, 2);");
+        label.setVisible(visible);
+        label.setManaged(visible);
+        return label;
     }
 
     /**
@@ -1154,23 +1196,12 @@ public class MultiPlayerTableView extends StackPane {
 
     private void populateCurrentLocalTingPreview(HBox previewBox, HBox previewWrapper, List<Integer> tingTiles, boolean furiten) {
         previewBox.getChildren().clear();
-        if (furiten) {
-            Label furitenTitle = new Label("振听");
-            furitenTitle.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 12));
-            furitenTitle.setStyle("-fx-text-fill: #ffd36a;");
-            previewBox.getChildren().add(furitenTitle);
-        }
-
-        Label title = new Label("听牌");
-        title.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 13));
-        title.setStyle("-fx-text-fill: #f5f9ff;");
-        previewBox.getChildren().add(title);
-
         for (int tile : tingTiles) {
             previewBox.getChildren().add(createTingPreviewTileInfo(
                     tile,
                     gameModel.doesLocalCurrentTingTileHaveYaku(tile),
-                    gameModel.isLocalCurrentTingTileFuriten(tile)
+                    gameModel.isLocalCurrentTingTileFuriten(tile),
+                    gameModel.getLocalVisibleRemainingCount(tile)
             ));
         }
 
@@ -1187,13 +1218,66 @@ public class MultiPlayerTableView extends StackPane {
      * @param previewWrapper 外层包裹
      */
     private void hideLocalTingPreview(HBox previewBox, HBox previewWrapper) {
-        if (localTingPreviewPinned) {
-            return;
-        }
         previewBox.setVisible(false);
         previewBox.setManaged(false);
         previewWrapper.setVisible(false);
         previewWrapper.setManaged(false);
+    }
+
+    private void beginLocalTingInfoHoldPreview(List<Integer> tingTiles) {
+        if (localTingInfoHoldTransition != null) {
+            localTingInfoHoldTransition.stop();
+            localTingInfoHoldTransition = null;
+        }
+        localTingInfoHoldActive = true;
+        localTingPreviewPinned = false;
+        hideCurrentLocalTingPreview();
+        if (tingTiles == null || tingTiles.isEmpty() || localTingPreviewBox == null || localTingPreviewWrapper == null || gameModel == null) {
+            return;
+        }
+        localTingInfoHoldTransition = new PauseTransition(Duration.millis(180));
+        localTingInfoHoldTransition.setOnFinished(event -> {
+            localTingInfoHoldTransition = null;
+            if (!localTingInfoHoldActive || localTingPreviewBox == null || localTingPreviewWrapper == null || gameModel == null) {
+                return;
+            }
+            localTingPreviewPinned = true;
+            populateCurrentLocalTingPreview(localTingPreviewBox, localTingPreviewWrapper, tingTiles, gameModel.isLocalCurrentTingFuriten());
+        });
+        localTingInfoHoldTransition.playFromStart();
+    }
+
+    private void cancelLocalTingInfoHoldPreview() {
+        localTingInfoHoldActive = false;
+        localTingPreviewPinned = false;
+        if (localTingInfoHoldTransition != null) {
+            localTingInfoHoldTransition.stop();
+            localTingInfoHoldTransition = null;
+        }
+        hideCurrentLocalTingPreview();
+    }
+
+    private void configureGlobalTingPreviewHoldHandlers() {
+        addEventFilter(MouseEvent.MOUSE_RELEASED, event -> {
+            if (localTingInfoHoldActive) {
+                cancelLocalTingInfoHoldPreview();
+            }
+        });
+        addEventFilter(MouseEvent.MOUSE_MOVED, this::handleGlobalTingPreviewPointerMove);
+        addEventFilter(MouseEvent.MOUSE_DRAGGED, this::handleGlobalTingPreviewPointerMove);
+    }
+
+    private void handleGlobalTingPreviewPointerMove(MouseEvent event) {
+        if (!localTingInfoHoldActive || refreshingFromModel || currentLocalTingInfoButton == null || getScene() == null) {
+            return;
+        }
+        Bounds sceneBounds = currentLocalTingInfoButton.localToScene(currentLocalTingInfoButton.getBoundsInLocal());
+        if (sceneBounds == null) {
+            return;
+        }
+        if (!sceneBounds.contains(event.getSceneX(), event.getSceneY())) {
+            cancelLocalTingInfoHoldPreview();
+        }
     }
 
     private String buildActionButtonStyle(GameAction action) {
@@ -1225,56 +1309,141 @@ public class MultiPlayerTableView extends StackPane {
         panel.setStyle("-fx-background-color: rgba(15,22,40,0.92); -fx-background-radius: 14; "
                 + "-fx-border-color: rgba(92,109,170,0.85); -fx-border-width: 2; -fx-border-radius: 14;");
 
-        Button toggleOpponentHands = new Button(showOpponentHands ? "显示他家手牌：开" : "显示他家手牌：关");
-        toggleOpponentHands.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 17));
-        toggleOpponentHands.setStyle("-fx-background-color: rgba(39,53,96,0.94); -fx-text-fill: #efe3c5; "
-                + "-fx-background-radius: 10; -fx-border-radius: 10; "
-                + "-fx-border-color: rgba(124,147,224,0.85); -fx-border-width: 1.5;");
-        toggleOpponentHands.setPrefWidth(204);
+        if (kanSettingsSubmenuVisible && gameModel != null && tableState.getVariant() == MahjongVariant.RIICHI) {
+            Button backButton = createSettingsActionButton("返回设置");
+            backButton.setOnAction(event -> {
+                kanSettingsSubmenuVisible = false;
+                buildLayout();
+            });
+
+            Label fixedRuleLabel = new Label("改变听牌：固定开启");
+            fixedRuleLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 16));
+            fixedRuleLabel.setWrapText(true);
+            fixedRuleLabel.setTextFill(Color.web("#efe3c5"));
+            fixedRuleLabel.setStyle("-fx-background-color: rgba(39,53,96,0.55); -fx-background-radius: 10; "
+                    + "-fx-padding: 10 12 10 12;");
+            fixedRuleLabel.setPrefWidth(204);
+
+            Button handShapeButton = createSettingsActionButton(
+                    gameModel.isRiichiKanHandShapeRuleEnabled() ? "改变手牌形状：开" : "改变手牌形状：关"
+            );
+            handShapeButton.setOnAction(event -> {
+                gameModel.toggleRiichiKanHandShapeRuleEnabled();
+                buildLayout();
+            });
+
+            Button waitShapeButton = createSettingsActionButton(
+                    gameModel.isRiichiKanWaitShapeRuleEnabled() ? "改变听牌形状：开" : "改变听牌形状：关"
+            );
+            waitShapeButton.setOnAction(event -> {
+                gameModel.toggleRiichiKanWaitShapeRuleEnabled();
+                buildLayout();
+            });
+
+            Button sokanButton = createSettingsActionButton(
+                    gameModel.isRiichiKanSokanRuleEnabled() ? "送杠：开" : "送杠：关"
+            );
+            sokanButton.setOnAction(event -> {
+                gameModel.toggleRiichiKanSokanRuleEnabled();
+                buildLayout();
+            });
+
+            panel.getChildren().addAll(backButton, fixedRuleLabel, handShapeButton, waitShapeButton, sokanButton);
+            return panel;
+        }
+
+        if (abortiveDrawSettingsSubmenuVisible && gameModel != null && tableState.getVariant() == MahjongVariant.RIICHI) {
+            Button backButton = createSettingsActionButton("返回设置");
+            backButton.setOnAction(event -> {
+                abortiveDrawSettingsSubmenuVisible = false;
+                buildLayout();
+            });
+
+            Button kyuushuButton = createSettingsActionButton(
+                    gameModel.isAbortiveDrawKyuushuukyuuhaiEnabled() ? "九种九牌：开" : "九种九牌：关"
+            );
+            kyuushuButton.setOnAction(event -> {
+                gameModel.toggleAbortiveDrawKyuushuukyuuhaiEnabled();
+                buildLayout();
+            });
+
+            Button suufonButton = createSettingsActionButton(
+                    gameModel.isAbortiveDrawSuufonRendaEnabled() ? "四风连打：开" : "四风连打：关"
+            );
+            suufonButton.setOnAction(event -> {
+                gameModel.toggleAbortiveDrawSuufonRendaEnabled();
+                buildLayout();
+            });
+
+            Button suukaikanButton = createSettingsActionButton(
+                    gameModel.isAbortiveDrawSuukaikanEnabled() ? "四杠散了：开" : "四杠散了：关"
+            );
+            suukaikanButton.setOnAction(event -> {
+                gameModel.toggleAbortiveDrawSuukaikanEnabled();
+                buildLayout();
+            });
+
+            Button suuchaRiichiButton = createSettingsActionButton(
+                    gameModel.isAbortiveDrawSuuchaRiichiEnabled() ? "四家立直：开" : "四家立直：关"
+            );
+            suuchaRiichiButton.setOnAction(event -> {
+                gameModel.toggleAbortiveDrawSuuchaRiichiEnabled();
+                buildLayout();
+            });
+
+            Button sanchahouButton = createSettingsActionButton(
+                    gameModel.isAbortiveDrawSanchahouEnabled() ? "三家和了：开" : "三家和了：关"
+            );
+            sanchahouButton.setOnAction(event -> {
+                gameModel.toggleAbortiveDrawSanchahouEnabled();
+                buildLayout();
+            });
+
+            panel.getChildren().addAll(backButton, kyuushuButton, suufonButton, suukaikanButton, suuchaRiichiButton, sanchahouButton);
+            return panel;
+        }
+
+        Button toggleOpponentHands = createSettingsActionButton(showOpponentHands ? "显示他家手牌：开" : "显示他家手牌：关");
         toggleOpponentHands.setOnAction(event -> {
             showOpponentHands = !showOpponentHands;
             buildLayout();
         });
 
-        Button toggleOpponentControl = new Button(allowOpponentHandControl ? "控制他家手牌：开" : "控制他家手牌：关");
-        toggleOpponentControl.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 17));
-        toggleOpponentControl.setStyle("-fx-background-color: rgba(39,53,96,0.94); -fx-text-fill: #efe3c5; "
-                + "-fx-background-radius: 10; -fx-border-radius: 10; "
-                + "-fx-border-color: rgba(124,147,224,0.85); -fx-border-width: 1.5;");
-        toggleOpponentControl.setPrefWidth(204);
+        Button toggleOpponentControl = createSettingsActionButton(allowOpponentHandControl ? "控制他家手牌：开" : "控制他家手牌：关");
         toggleOpponentControl.setDisable(gameModel == null);
         toggleOpponentControl.setOnAction(event -> {
             allowOpponentHandControl = !allowOpponentHandControl;
             buildLayout();
         });
 
-        Button debugWallButton = new Button("牌山调试");
-        debugWallButton.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 17));
-        debugWallButton.setStyle("-fx-background-color: rgba(39,53,96,0.94); -fx-text-fill: #efe3c5; "
-                + "-fx-background-radius: 10; -fx-border-radius: 10; "
-                + "-fx-border-color: rgba(124,147,224,0.85); -fx-border-width: 1.5;");
-        debugWallButton.setPrefWidth(204);
+        Button debugWallButton = createSettingsActionButton("牌山调试");
         debugWallButton.setDisable(gameModel == null);
         debugWallButton.setOnAction(event -> openDebugSetupDialog());
 
-        Button inspectWallButton = new Button("查看牌山");
-        inspectWallButton.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 17));
-        inspectWallButton.setStyle("-fx-background-color: rgba(39,53,96,0.94); -fx-text-fill: #efe3c5; "
-                + "-fx-background-radius: 10; -fx-border-radius: 10; "
-                + "-fx-border-color: rgba(124,147,224,0.85); -fx-border-width: 1.5;");
-        inspectWallButton.setPrefWidth(204);
+        Button inspectWallButton = createSettingsActionButton("查看牌山");
         inspectWallButton.setDisable(gameModel == null);
         inspectWallButton.setOnAction(event -> openWallDebugDialog());
 
         panel.getChildren().addAll(toggleOpponentHands, toggleOpponentControl, debugWallButton, inspectWallButton);
 
         if (gameModel != null && tableState.getVariant() == MahjongVariant.RIICHI) {
-            Button toggleBustButton = new Button(gameModel.isBustEnabled() ? "击飞结算：开" : "击飞结算：关");
-            toggleBustButton.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 17));
-            toggleBustButton.setStyle("-fx-background-color: rgba(39,53,96,0.94); -fx-text-fill: #efe3c5; "
-                    + "-fx-background-radius: 10; -fx-border-radius: 10; "
-                    + "-fx-border-color: rgba(124,147,224,0.85); -fx-border-width: 1.5;");
-            toggleBustButton.setPrefWidth(204);
+            Button abortiveDrawSettingsButton = createSettingsActionButton("流局设置");
+            abortiveDrawSettingsButton.setOnAction(event -> {
+                abortiveDrawSettingsSubmenuVisible = true;
+                buildLayout();
+            });
+            panel.getChildren().add(abortiveDrawSettingsButton);
+
+            Button riichiKanSettingsButton = createSettingsActionButton("暗杠设置");
+            riichiKanSettingsButton.setOnAction(event -> {
+                kanSettingsSubmenuVisible = true;
+                buildLayout();
+            });
+            panel.getChildren().add(riichiKanSettingsButton);
+        }
+
+        if (gameModel != null && tableState.getVariant() == MahjongVariant.RIICHI) {
+            Button toggleBustButton = createSettingsActionButton(gameModel.isBustEnabled() ? "击飞结算：开" : "击飞结算：关");
             toggleBustButton.setOnAction(event -> {
                 gameModel.toggleBustEnabled();
                 buildLayout();
@@ -1282,6 +1451,16 @@ public class MultiPlayerTableView extends StackPane {
             panel.getChildren().add(toggleBustButton);
         }
         return panel;
+    }
+
+    private Button createSettingsActionButton(String text) {
+        Button button = new Button(text);
+        button.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 17));
+        button.setStyle("-fx-background-color: rgba(39,53,96,0.94); -fx-text-fill: #efe3c5; "
+                + "-fx-background-radius: 10; -fx-border-radius: 10; "
+                + "-fx-border-color: rgba(124,147,224,0.85); -fx-border-width: 1.5;");
+        button.setPrefWidth(204);
+        return button;
     }
 
     /**
@@ -1470,7 +1649,7 @@ public class MultiPlayerTableView extends StackPane {
      * @return 容器
      */
     private HBox createSelfHand(PlayerSeatState seat) {
-        HBox box = new HBox(0);
+        HBox box = new HBox(-2);
         box.setAlignment(Pos.CENTER_LEFT);
         List<Integer> tiles = seat.getVisibleTiles();
         int concealedCount = seat.hasDrawnTile() ? Math.max(0, tiles.size() - 1) : tiles.size();
@@ -1482,7 +1661,7 @@ public class MultiPlayerTableView extends StackPane {
 
         if (seat.hasDrawnTile() && tiles.size() > concealedCount) {
             Region spacer = new Region();
-            spacer.setPrefWidth(24);
+            spacer.setPrefWidth(28);
             box.getChildren().add(spacer);
             boolean drawnSelectable = localTurn && (gameModel == null || gameModel.isLocalRiichiDiscardOption(-1, true));
             box.getChildren().add(createSelfTileView(tiles.get(tiles.size() - 1), -1, true, drawnSelectable));
@@ -1499,6 +1678,42 @@ public class MultiPlayerTableView extends StackPane {
      */
     private Pane createOpponentHandStrip(TableSide side, PlayerSeatState seat) {
         return createOpponentHandStrip(side, seat, showOpponentHands);
+    }
+
+    private Pane createTopHandPane(PlayerSeatState seat) {
+        boolean revealTiles = showOpponentHands || shouldRevealDrawResultSeat(TableSide.TOP);
+        Pane hand = createOpponentHandStrip(TableSide.TOP, seat, revealTiles);
+        AnchorPane.setLeftAnchor(hand, TOP_HAND_LEFT);
+        AnchorPane.setTopAnchor(hand, TOP_HAND_TOP);
+        return hand;
+    }
+
+    private Pane createRightHandPane(PlayerSeatState seat) {
+        boolean revealTiles = showOpponentHands || shouldRevealDrawResultSeat(TableSide.RIGHT);
+        Pane hand = createOpponentHandStrip(TableSide.RIGHT, seat, revealTiles);
+        AnchorPane.setLeftAnchor(hand, RIGHT_HAND_LEFT);
+        AnchorPane.setTopAnchor(hand, RIGHT_HAND_TOP);
+        return hand;
+    }
+
+    private Pane createLeftHandPane(PlayerSeatState seat) {
+        boolean revealTiles = showOpponentHands || shouldRevealDrawResultSeat(TableSide.LEFT);
+        Pane hand = createOpponentHandStrip(TableSide.LEFT, seat, revealTiles);
+        AnchorPane.setLeftAnchor(hand, LEFT_HAND_LEFT);
+        AnchorPane.setTopAnchor(hand, LEFT_HAND_TOP);
+        return hand;
+    }
+
+    private boolean shouldRevealDrawResultSeat(TableSide side) {
+        if (!tableState.isRoundResultVisible() || !isAutoCloseDrawResult()) {
+            return false;
+        }
+        for (PlayerSeatState seat : resolveDrawResultDisplaySeats()) {
+            if (seat.getSide() == side) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Pane createOpponentHandStrip(TableSide side, PlayerSeatState seat, boolean revealTiles) {
@@ -1743,7 +1958,7 @@ public class MultiPlayerTableView extends StackPane {
     private Point2 resolveCenterPanelCenter() {
         return new Point2(
                 DESIGN_WIDTH / 2.0,
-                TABLE_AREA_HEIGHT / 2.0 + 18
+                TABLE_AREA_HEIGHT / 2.0 + TABLE_CENTER_OFFSET_Y
         );
     }
 
@@ -1829,6 +2044,13 @@ public class MultiPlayerTableView extends StackPane {
                 if (aiAnimationRunning) {
                     return;
                 }
+                if (!selectable) {
+                    return;
+                }
+                hoveredSelfHandIndex = Integer.MIN_VALUE;
+                hoveredSelfDrawnTile = false;
+                hideCurrentLocalTingPreview();
+                tileView.setTranslateY(0);
                 if (drawnTile) {
                     gameModel.onLocalDrawnTileClicked();
                 } else {
@@ -1845,15 +2067,18 @@ public class MultiPlayerTableView extends StackPane {
         if (gameModel == null) {
             return "-fx-background-color: transparent;";
         }
-        boolean emphasizeSelection = gameModel.isLocalPseudoRiichiArmed()
-                || (gameModel.isLocalTurn() && gameModel.isLocalPendingDiscardAfterCall());
-        if (!emphasizeSelection) {
+        boolean riichiSelection = gameModel.isLocalPseudoRiichiArmed();
+        boolean restrictedAfterCall = gameModel.isLocalTurn() && gameModel.isLocalPendingDiscardAfterCall();
+        if (!riichiSelection && !restrictedAfterCall) {
             return "-fx-background-color: transparent;";
         }
-        if (selectable) {
+        if (riichiSelection && selectable) {
             return "-fx-background-color: rgba(214,184,117,0.32);"
                     + "-fx-border-color: #b07b2c; -fx-border-width: 2; -fx-border-radius: 6;"
                     + "-fx-background-radius: 6;";
+        }
+        if (selectable) {
+            return "-fx-background-color: transparent; -fx-opacity: 1.0;";
         }
         return "-fx-background-color: transparent; -fx-opacity: 0.46;";
     }
@@ -1869,13 +2094,16 @@ public class MultiPlayerTableView extends StackPane {
             hoveredSelfHandIndex = handIndex;
             hoveredSelfDrawnTile = drawnTile;
             animatedNode.setTranslateY(-8);
-            if (selectable) {
+            if (gameModel != null && gameModel.isLocalTurn()) {
                 showDiscardPreviewOnHover(handIndex, drawnTile);
             } else if (!localTingPreviewPinned) {
                 hideCurrentLocalTingPreview();
             }
         });
         hoverNode.setOnMouseExited(event -> {
+            if (refreshingFromModel) {
+                return;
+            }
             if (hoveredSelfHandIndex == handIndex && hoveredSelfDrawnTile == drawnTile) {
                 hoveredSelfHandIndex = Integer.MIN_VALUE;
                 hoveredSelfDrawnTile = false;
@@ -1911,18 +2139,6 @@ public class MultiPlayerTableView extends StackPane {
 
     private void populateDiscardPreview(HBox previewBox, HBox previewWrapper, List<Integer> tingTiles, int handIndex, boolean drawnTile, boolean furiten) {
         previewBox.getChildren().clear();
-        if (furiten) {
-            Label furitenTitle = new Label("振听");
-            furitenTitle.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 12));
-            furitenTitle.setStyle("-fx-text-fill: #ffd36a;");
-            previewBox.getChildren().add(furitenTitle);
-        }
-
-        Label title = new Label("听牌");
-        title.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 13));
-        title.setStyle("-fx-text-fill: #f5f9ff;");
-        previewBox.getChildren().add(title);
-
         for (int tile : tingTiles) {
             boolean hasYaku = drawnTile
                     ? gameModel.doesPreviewTingTileHaveYakuAfterDiscardDrawnTile(tile)
@@ -1930,7 +2146,7 @@ public class MultiPlayerTableView extends StackPane {
             boolean tileFuriten = drawnTile
                     ? gameModel.isPreviewTingTileFuritenAfterDiscardDrawnTile(tile)
                     : gameModel.isPreviewTingTileFuritenAfterDiscardFromHand(handIndex, tile);
-            previewBox.getChildren().add(createTingPreviewTileInfo(tile, hasYaku, tileFuriten));
+            previewBox.getChildren().add(createTingPreviewTileInfo(tile, hasYaku, tileFuriten, gameModel.getLocalVisibleRemainingCount(tile)));
         }
 
         previewBox.setVisible(true);
@@ -1939,24 +2155,32 @@ public class MultiPlayerTableView extends StackPane {
         previewWrapper.setManaged(true);
     }
 
-    private VBox createTingPreviewTileInfo(int tile, boolean hasYaku, boolean furiten) {
-        VBox tileInfoBox = new VBox(4);
+    private VBox createTingPreviewTileInfo(int tile, boolean hasYaku, boolean furiten, int remainingCount) {
+        VBox tileInfoBox = new VBox(6);
         tileInfoBox.setAlignment(Pos.CENTER);
+
+        Label furitenBadge = new Label("振听");
+        furitenBadge.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 12));
+        furitenBadge.setStyle("-fx-background-color: #c53b35; -fx-text-fill: white; "
+                + "-fx-background-radius: 6; -fx-padding: 1 8 1 8;");
+        furitenBadge.setVisible(furiten);
+        furitenBadge.setManaged(furiten);
 
         ImageView imageView = new ImageView(imageRepository.getTileImage(tile));
         imageView.setFitWidth(TING_PREVIEW_TILE_WIDTH);
         imageView.setFitHeight(TING_PREVIEW_TILE_HEIGHT);
         imageView.setPreserveRatio(false);
 
-        String text = hasYaku ? "余" + gameModel.getLocalVisibleRemainingCount(tile) : "无役";
-        if (hasYaku && furiten) {
-            text = "振听";
-        }
-        Label remainingLabel = new Label(text);
-        remainingLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, hasYaku ? 10 : 11));
-        remainingLabel.setStyle("-fx-text-fill: #f5f9ff;");
+        String text = hasYaku ? "余" + remainingCount : "无役";
+        Label statusLabel = new Label(text);
+        statusLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 18));
+        statusLabel.setStyle(hasYaku
+                ? "-fx-background-color: rgba(71,88,126,0.94); -fx-text-fill: white; "
+                    + "-fx-background-radius: 8; -fx-padding: 2 10 2 10;"
+                : "-fx-background-color: #d27b2f; -fx-text-fill: white; "
+                    + "-fx-background-radius: 8; -fx-padding: 2 10 2 10;");
 
-        tileInfoBox.getChildren().addAll(imageView, remainingLabel);
+        tileInfoBox.getChildren().addAll(furitenBadge, imageView, statusLabel);
         return tileInfoBox;
     }
 
@@ -2068,7 +2292,7 @@ public class MultiPlayerTableView extends StackPane {
         boolean concealedKan = meld.isConcealedKan();
         boolean addedKan = "加杠".equals(meld.getDisplaySuffix()) && tiles.size() == 4;
         int baseTileCount = addedKan ? 3 : tiles.size();
-        int calledTileIndex = resolveCalledTileIndex(side, meld.getSourceSide(), baseTileCount);
+        int calledTileIndex = resolveCalledTileIndex(side, meld, baseTileCount);
         double cursor = 0;
         double minX = 0;
         double minY = 0;
@@ -2188,7 +2412,18 @@ public class MultiPlayerTableView extends StackPane {
         return box;
     }
 
-    private int resolveCalledTileIndex(TableSide ownerSide, TableSide sourceSide, int tileCount) {
+    private int resolveCalledTileIndex(TableSide ownerSide, OpenMeld meld, int tileCount) {
+        Integer calledTile = meld.getCalledTile();
+        List<Integer> tiles = meld.getTiles();
+        if (calledTile != null && tileCount > 0 && !tiles.isEmpty()) {
+            int normalizedCalledTile = TileCatalog.normalizeForRiichi(calledTile);
+            for (int i = 0; i < Math.min(tileCount, tiles.size()); i++) {
+                if (TileCatalog.normalizeForRiichi(tiles.get(i)) == normalizedCalledTile) {
+                    return i;
+                }
+            }
+        }
+        TableSide sourceSide = meld.getSourceSide();
         if (sourceSide == null || tileCount <= 0) {
             return -1;
         }
@@ -2234,6 +2469,11 @@ public class MultiPlayerTableView extends StackPane {
         if (gameModel == null || gameModel.getLastActionType() == MultiPlayerActionType.NONE || gameModel.getLastActionSide() == null) {
             return;
         }
+        int actionSerial = gameModel.getLastActionSerial();
+        if (actionSerial <= 0 || actionSerial == lastAnimatedActionSerial) {
+            return;
+        }
+        lastAnimatedActionSerial = actionSerial;
 
         if (gameModel.getLastActionType() == MultiPlayerActionType.DRAW) {
             Node target = switch (gameModel.getLastActionSide()) {
@@ -2816,11 +3056,17 @@ public class MultiPlayerTableView extends StackPane {
         if (visible && !resultOverlayWasVisible) {
             playResultEntranceAnimation();
         }
-        if (visible && !tableState.isMatchFinished() && isAutoCloseDrawResult()) {
-            resultOverlayAutoCloseTransition.setDuration(Duration.seconds(3));
-            resultOverlayAutoCloseTransition.playFromStart();
-        } else {
-            resultOverlayAutoCloseTransition.stop();
+        resultOverlayAutoCloseTransition.stop();
+        if (visible && !resultOverlayWasVisible) {
+            drawResultScoreVisible = !tableState.isExhaustiveDraw();
+            drawResultScoreRevealTransition.stop();
+            if (tableState.isExhaustiveDraw() && !tableState.getSettlementScoreDeltas().isEmpty()) {
+                drawResultScoreVisible = false;
+                drawResultScoreRevealTransition.playFromStart();
+            }
+        } else if (!visible) {
+            drawResultScoreRevealTransition.stop();
+            drawResultScoreVisible = false;
         }
         if (visible && !resultOverlayWasVisible) {
             playResultVoiceIfNeeded();
@@ -2831,17 +3077,21 @@ public class MultiPlayerTableView extends StackPane {
 
     private void applyResultOverlayLayout() {
         boolean simpleDrawLayout = !tableState.isMatchFinished() && isAutoCloseDrawResult();
+        boolean exhaustiveDrawLayout = tableState.isExhaustiveDraw();
         if (simpleDrawLayout) {
-            resultPanel.setAlignment(Pos.TOP_CENTER);
-            resultPanel.setPrefSize(DESIGN_WIDTH, TABLE_AREA_HEIGHT);
-            resultPanel.setMaxSize(DESIGN_WIDTH, TABLE_AREA_HEIGHT);
-            resultPanel.setPadding(new Insets(0));
-            resultPanel.setStyle("-fx-background-color: transparent;");
+            resultPanel.setAlignment(Pos.CENTER);
+            resultPanel.setPrefSize(820, 360);
+            resultPanel.setMaxSize(820, 360);
+            resultPanel.setPadding(new Insets(22));
+            resultPanel.setStyle("-fx-background-color: rgba(79,129,184,0.75); "
+                    + "-fx-background-radius: 18; -fx-border-radius: 18; "
+                    + "-fx-border-color: rgba(215,235,255,0.85); -fx-border-width: 2;");
 
-            resultTitleLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 42));
+            resultTitleLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, exhaustiveDrawLayout ? 68 : 42));
             resultTitleLabel.setStyle("-fx-text-fill: white; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.52), 12, 0.2, 0, 2);");
             StackPane.setAlignment(resultTitleLabel, Pos.TOP_CENTER);
-            StackPane.setMargin(resultTitleLabel, new Insets(56, 0, 0, 0));
+            StackPane.setMargin(resultTitleLabel, new Insets(34, 0, 0, 0));
+            resultTitleLabel.setTranslateY(0);
 
             resultMethodBadge.setVisible(false);
             resultMethodBadge.setManaged(false);
@@ -2850,8 +3100,17 @@ public class MultiPlayerTableView extends StackPane {
             settlementContentBox.setManaged(false);
             drawResultDeskLayer.setVisible(true);
             drawResultDeskLayer.setManaged(true);
-            resultConfirmButton.setVisible(false);
-            resultConfirmButton.setManaged(false);
+            resultConfirmButton.setVisible(true);
+            resultConfirmButton.setManaged(true);
+            resultConfirmButton.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 24));
+            resultConfirmButton.setPrefWidth(220);
+            resultConfirmButton.setPrefHeight(68);
+            resultConfirmButton.setStyle("-fx-background-color: rgba(255,255,255,0.18); -fx-text-fill: white; "
+                    + "-fx-background-radius: 10; -fx-border-radius: 10; "
+                    + "-fx-border-color: rgba(255,255,255,0.35); -fx-border-width: 1.5;");
+            StackPane.setAlignment(resultConfirmButton, Pos.BOTTOM_CENTER);
+            StackPane.setMargin(resultConfirmButton, new Insets(0, 0, 24, 0));
+            resultConfirmButton.setTranslateY(0);
             rankingBox.setVisible(false);
             rankingBox.setManaged(false);
         } else {
@@ -2867,6 +3126,7 @@ public class MultiPlayerTableView extends StackPane {
             resultTitleLabel.setStyle("-fx-text-fill: white;");
             StackPane.setAlignment(resultTitleLabel, Pos.TOP_LEFT);
             StackPane.setMargin(resultTitleLabel, new Insets(8, 0, 0, 8));
+            resultTitleLabel.setTranslateY(0);
 
             resultMethodBadge.setVisible(true);
             resultMethodBadge.setManaged(true);
@@ -2880,6 +3140,7 @@ public class MultiPlayerTableView extends StackPane {
             drawResultDeskLayer.setManaged(false);
             resultConfirmButton.setVisible(true);
             resultConfirmButton.setManaged(true);
+            resultConfirmButton.setTranslateY(0);
         }
     }
 
@@ -2888,6 +3149,7 @@ public class MultiPlayerTableView extends StackPane {
      */
     private void hideResultOverlay() {
         resultOverlayAutoCloseTransition.stop();
+        drawResultScoreRevealTransition.stop();
         if (resultEntranceAnimation != null) {
             resultEntranceAnimation.stop();
             resultEntranceAnimation = null;
@@ -2895,6 +3157,7 @@ public class MultiPlayerTableView extends StackPane {
         resultOverlay.setVisible(false);
         resultOverlay.setManaged(false);
         resultOverlayWasVisible = false;
+        drawResultScoreVisible = false;
         if (gameModel != null && tableState.isRoundResultVisible() && tableState.isExhaustiveDraw() && !tableState.isMatchFinished()) {
             gameModel.finalizeSettlement();
             refreshFromModel();
@@ -2922,6 +3185,7 @@ public class MultiPlayerTableView extends StackPane {
         String label = tableState.getResultLabel();
         return tableState.isExhaustiveDraw()
                 || "九种九牌".equals(label)
+                || "四家立直".equals(label)
                 || "四杠散了".equals(label)
                 || "四风连打".equals(label);
     }
@@ -3049,17 +3313,29 @@ public class MultiPlayerTableView extends StackPane {
 
         drawResultDeskLayer.getChildren().clear();
         exhaustiveDrawTenpaiBox.getChildren().clear();
-        List<PlayerSeatState> displaySeats = resolveDrawResultDisplaySeats();
-        for (PlayerSeatState seat : displaySeats) {
-            Pane seatOverlay = createDrawResultSeatHandOverlay(seat);
-            if (seatOverlay != null) {
-                drawResultDeskLayer.getChildren().add(seatOverlay);
+        if (shouldShowDrawResultScoreBox()) {
+            Pane scoreChangeBox = createDrawResultScoreChangeBox();
+            if (scoreChangeBox != null) {
+                drawResultDeskLayer.getChildren().add(scoreChangeBox);
             }
         }
-        Pane scoreChangeBox = createDrawResultScoreChangeBox();
-        if (scoreChangeBox != null) {
-            drawResultDeskLayer.getChildren().add(scoreChangeBox);
+    }
+
+    private Pane createExhaustiveDrawBackdropPanel() {
+        if (!isAutoCloseDrawResult()) {
+            return null;
         }
+        Region panel = new Region();
+        panel.setPrefSize(820, 360);
+        panel.setStyle("-fx-background-color: rgba(79,129,184,0.75); "
+                + "-fx-border-color: rgba(215,235,255,0.85); -fx-border-width: 2; "
+                + "-fx-background-radius: 18; -fx-border-radius: 18;");
+        StackPane container = new StackPane(panel);
+        container.setAlignment(Pos.CENTER);
+        container.setPrefSize(DESIGN_WIDTH, TABLE_AREA_HEIGHT);
+        container.setMaxSize(DESIGN_WIDTH, TABLE_AREA_HEIGHT);
+        container.setPickOnBounds(false);
+        return container;
     }
 
     private List<PlayerSeatState> resolveDrawResultDisplaySeats() {
@@ -3075,33 +3351,19 @@ public class MultiPlayerTableView extends StackPane {
             }
             return seats;
         }
-        return List.of();
-    }
-
-    private Pane createDrawResultSeatHandOverlay(PlayerSeatState seat) {
-        Pane handPane = new Pane();
-        switch (seat.getSide()) {
-            case BOTTOM -> {
-                handPane = createSelfHand(seat);
-                handPane.relocate(HAND_BAND_LEFT_RESERVED_WIDTH + HAND_BAND_CONTENT_PADDING, HAND_BAND_TOP_Y);
-            }
-            case TOP -> {
-                handPane = createOpponentHandStrip(TableSide.TOP, seat, true);
-                handPane.relocate(TOP_HAND_LEFT, TOP_HAND_TOP);
-            }
-            case RIGHT -> {
-                handPane = createOpponentHandStrip(TableSide.RIGHT, seat, true);
-                handPane.relocate(RIGHT_HAND_LEFT, RIGHT_HAND_TOP);
-            }
-            case LEFT -> {
-                handPane = createOpponentHandStrip(TableSide.LEFT, seat, true);
-                handPane.relocate(LEFT_HAND_LEFT, LEFT_HAND_TOP);
-            }
+        if ("四家立直".equals(tableState.getResultLabel())) {
+            return tableState.getSeats();
         }
-        handPane.setMouseTransparent(true);
-        Pane container = new Pane(handPane);
-        container.setPickOnBounds(false);
-        return container;
+        if ("三家和了".equals(tableState.getResultLabel())) {
+            List<PlayerSeatState> seats = new ArrayList<>();
+            for (PlayerSeatState seat : tableState.getSeats()) {
+                if (tableState.getSettlementScoreDeltas().getOrDefault(seat.getSide(), 0) > 0) {
+                    seats.add(seat);
+                }
+            }
+            return seats;
+        }
+        return List.of();
     }
 
     private Pane createDrawResultScoreChangeBox() {
@@ -3110,32 +3372,52 @@ public class MultiPlayerTableView extends StackPane {
             return null;
         }
 
-        VBox box = new VBox(8);
+        GridPane box = new GridPane();
         box.setAlignment(Pos.CENTER);
-        box.setPadding(new Insets(12, 18, 12, 18));
-        box.setStyle("-fx-background-color: rgba(31,44,66,0.88); "
-                + "-fx-background-radius: 16; -fx-border-radius: 16; "
-                + "-fx-border-color: rgba(220,235,255,0.75); -fx-border-width: 2;");
+        box.setHgap(12);
+        box.setVgap(12);
+        boolean exhaustiveDrawLayout = tableState.isExhaustiveDraw();
+        box.setPadding(exhaustiveDrawLayout ? new Insets(20, 32, 20, 32) : new Insets(12, 18, 12, 18));
+        box.setStyle(exhaustiveDrawLayout
+                ? "-fx-background-color: rgba(0,0,0,0.36); "
+                    + "-fx-border-color: rgba(255,255,255,0.18); -fx-border-width: 1; "
+                    + "-fx-background-radius: 0; -fx-border-radius: 0;"
+                : "-fx-background-color: rgba(31,44,66,0.88); "
+                    + "-fx-background-radius: 16; -fx-border-radius: 16; "
+                    + "-fx-border-color: rgba(220,235,255,0.75); -fx-border-width: 2;");
 
+        int index = 0;
         for (TableSide side : List.of(TableSide.BOTTOM, TableSide.RIGHT, TableSide.TOP, TableSide.LEFT)) {
             PlayerSeatState seat = getSeat(side);
             int delta = scoreDeltas.getOrDefault(side, 0);
             Label nameLabel = new Label(resolveSettlementSeatLabel(side) + " " + seat.getScore());
-            nameLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 16));
+            nameLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, exhaustiveDrawLayout ? 18 : 16));
             nameLabel.setStyle("-fx-text-fill: rgba(244,249,255,0.96);");
+            nameLabel.setWrapText(true);
+            nameLabel.setAlignment(Pos.CENTER);
+            nameLabel.setMaxWidth(Double.MAX_VALUE);
 
             String deltaText = delta > 0 ? "+" + delta : String.valueOf(delta);
             Label deltaLabel = new Label(deltaText);
-            deltaLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, 15));
+            deltaLabel.setFont(Font.font("Microsoft YaHei", FontWeight.BOLD, exhaustiveDrawLayout ? 18 : 15));
             deltaLabel.setStyle(delta > 0
                     ? "-fx-text-fill: #7df08e;"
                     : delta < 0
                     ? "-fx-text-fill: #ff7b7b;"
                     : "-fx-text-fill: rgba(244,249,255,0.85);");
+            deltaLabel.setAlignment(Pos.CENTER);
+            deltaLabel.setMaxWidth(Double.MAX_VALUE);
 
-            HBox row = new HBox(14, nameLabel, deltaLabel);
+            VBox row = new VBox(4, nameLabel, deltaLabel);
             row.setAlignment(Pos.CENTER);
-            box.getChildren().add(row);
+            row.setPrefWidth(exhaustiveDrawLayout ? 138 : 122);
+            row.setMinWidth(exhaustiveDrawLayout ? 138 : 122);
+            row.setPadding(new Insets(8, 10, 8, 10));
+            row.setStyle("-fx-background-color: rgba(0,0,0,0.18); "
+                    + "-fx-border-color: rgba(255,255,255,0.16); -fx-border-width: 1; "
+                    + "-fx-background-radius: 8; -fx-border-radius: 8;");
+            box.add(row, index % 2, index / 2);
+            index++;
         }
 
         Point2 center = resolveCenterPanelCenter();
@@ -3143,8 +3425,25 @@ public class MultiPlayerTableView extends StackPane {
         box.layout();
         double width = box.prefWidth(-1);
         double height = box.prefHeight(-1);
-        box.relocate(center.x - width / 2, center.y - height / 2);
+        double y = exhaustiveDrawLayout ? center.y - 58 - height / 2 : center.y - height / 2;
+        box.relocate(center.x - width / 2, y);
         return box;
+    }
+
+    private boolean shouldShowDrawResultScoreBox() {
+        if (!tableState.isExhaustiveDraw()) {
+            return !tableState.getSettlementScoreDeltas().isEmpty();
+        }
+        if (pendingNagashiManganWinner(tableState)) {
+            return false;
+        }
+        return drawResultScoreVisible && !tableState.getSettlementScoreDeltas().isEmpty();
+    }
+
+    private boolean pendingNagashiManganWinner(MultiPlayerTableState state) {
+        return state != null
+                && "荒牌流局".equals(state.getResultLabel())
+                && state.getSettlementWinnerSide() != null;
     }
 
     /**
@@ -3156,7 +3455,7 @@ public class MultiPlayerTableView extends StackPane {
         List<Integer> handTiles = new ArrayList<>(winnerSeat.getVisibleTiles());
         Integer winningTile = tableState.getSettlementWinningTile();
         RiichiSettlementResult settlementResult = tableState.getSettlementResult();
-        boolean summaryOnly = "流局满贯".equals(tableState.getResultLabel());
+        boolean summaryOnly = false;
         if ("自摸".equals(tableState.getResultLabel()) && winnerSeat.hasDrawnTile() && !handTiles.isEmpty()) {
             if (winningTile == null) {
                 winningTile = handTiles.get(handTiles.size() - 1);
@@ -3199,7 +3498,7 @@ public class MultiPlayerTableView extends StackPane {
                 summaryOnly ? 0 : tableState.getVisibleDoraIndicators().size(),
                 summaryOnly ? List.of() : uraIndicators,
                 summaryOnly ? 0 : tableState.getVisibleUraCount(),
-                summaryOnly ? List.of() : settlementResult.getScoringItems(),
+                settlementResult.getScoringItems(),
                 settlementResult.getHan(),
                 settlementResult.getFu(),
                 settlementResult.getPoints(),
@@ -3326,6 +3625,7 @@ public class MultiPlayerTableView extends StackPane {
         if (gameModel == null) {
             return;
         }
+        refreshingFromModel = true;
         tableState = gameModel.createTableStateSnapshot();
         if (!gameModel.hasPendingActionWindow() || !gameModel.isActionVisible(GameAction.CHI)) {
             chiSelectionExpanded = false;
@@ -3336,17 +3636,58 @@ public class MultiPlayerTableView extends StackPane {
             buildLayout();
             refreshResultOverlay();
             startOpeningDealAnimation();
+            refreshingFromModel = false;
             return;
         }
         openingDealAnimationRunning = false;
         buildLayout();
+        restoreHeldLocalTingPreviewAfterRefresh();
         refreshResultOverlay();
         playActionAudioIfNeeded();
+        refreshingFromModel = false;
+    }
+
+    private void restoreHeldLocalTingPreviewAfterRefresh() {
+        if (!localTingInfoHoldActive || gameModel == null || localTingPreviewBox == null || localTingPreviewWrapper == null) {
+            return;
+        }
+        List<Integer> tingTiles = gameModel.getLocalCurrentTingTiles();
+        if (tingTiles == null || tingTiles.isEmpty()) {
+            return;
+        }
+        localTingPreviewPinned = true;
+        populateCurrentLocalTingPreview(localTingPreviewBox, localTingPreviewWrapper, tingTiles, gameModel.isLocalCurrentTingFuriten());
+    }
+
+    private void stopAllMultiplayerFeedback() {
+        audioManager.stopAll();
+        aiDrawPauseTransition.stop();
+        aiDiscardPauseTransition.stop();
+        localDrawPauseTransition.stop();
+        localRiichiAutoDiscardPauseTransition.stop();
+        scoreDiffResetTransition.stop();
+        resultOverlayAutoCloseTransition.stop();
+        settlementRevealDelayTransition.stop();
+        settlementAutoCloseTransition.stop();
+        if (resultEntranceAnimation != null) {
+            resultEntranceAnimation.stop();
+        }
+        aiAnimationRunning = false;
+        openingDealAnimationRunning = false;
     }
 
     private void playActionAudioIfNeeded() {
         if (gameModel == null) {
             return;
+        }
+        int queuedVoiceSerial = gameModel.getPendingVoiceActionSerial();
+        if (queuedVoiceSerial > 0 && queuedVoiceSerial != lastHandledQueuedVoiceSerial) {
+            String queuedVoiceName = gameModel.getPendingVoiceActionName();
+            if (queuedVoiceName != null && !queuedVoiceName.isBlank()) {
+                audioManager.playActionVoice(queuedVoiceName);
+            }
+            lastHandledQueuedVoiceSerial = queuedVoiceSerial;
+            gameModel.clearPendingVoiceAction();
         }
         int actionSerial = gameModel.getLastActionSerial();
         if (actionSerial <= 0 || actionSerial == lastHandledActionSerial) {
@@ -3881,12 +4222,12 @@ public class MultiPlayerTableView extends StackPane {
         Region indicator = new Region();
         indicator.setPrefSize(side == TableSide.TOP || side == TableSide.BOTTOM ? 144 : 24,
                 side == TableSide.TOP || side == TableSide.BOTTOM ? 24 : 144);
-        indicator.setStyle("-fx-background-color: rgba(176,136,34,0.94); -fx-background-radius: 4;");
+        indicator.setStyle("-fx-background-color: #FFEC6C; -fx-background-radius: 4;");
         box.getChildren().add(indicator);
 
         FadeTransition blink = new FadeTransition(Duration.millis(650), box);
         blink.setFromValue(1.0);
-        blink.setToValue(0.35);
+        blink.setToValue(0.08);
         blink.setCycleCount(Animation.INDEFINITE);
         blink.setAutoReverse(true);
         blink.play();

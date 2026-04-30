@@ -9,8 +9,11 @@ import win.*;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -51,6 +54,14 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     private boolean debugRoundLoaded;
     private boolean showcaseModeEnabled = false;
     private boolean bustEnabled;
+    private boolean riichiKanHandShapeRuleEnabled = true;
+    private boolean riichiKanWaitShapeRuleEnabled = true;
+    private boolean riichiKanSokanRuleEnabled = true;
+    private boolean abortiveDrawKyuushuukyuuhaiEnabled = true;
+    private boolean abortiveDrawSuufonRendaEnabled = true;
+    private boolean abortiveDrawSuukaikanEnabled = true;
+    private boolean abortiveDrawSuuchaRiichiEnabled = true;
+    private boolean abortiveDrawSanchahouEnabled = false;
     private boolean localSameTurnFuriten;
     private boolean localRiichiFuriten;
     private final List<TableSide> exhaustiveDrawTenpaiSides = new ArrayList<>();
@@ -58,6 +69,9 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     private boolean lastDiscardWasDrawnTile = true;
     private Integer lastDiscardTile;
     private TableSide pendingNagashiManganWinnerSide;
+    private int wallDebugInitialDrawCount;
+    private String pendingVoiceActionName;
+    private int pendingVoiceActionSerial;
 
     /**
      * 创建多人最小对局模型。
@@ -88,6 +102,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         settlementResult = new RiichiSettlementResult();
         settlementScoreDeltas.clear();
         pendingNagashiManganWinnerSide = null;
+        wallDebugInitialDrawCount = 0;
         updateRoundLabel();
         applySeatWindsForDealer();
         clearLastAction();
@@ -122,6 +137,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         settlementResult = new RiichiSettlementResult();
         settlementScoreDeltas.clear();
         pendingNagashiManganWinnerSide = null;
+        wallDebugInitialDrawCount = 0;
         pendingActionState.clear();
         localSameTurnFuriten = false;
         localRiichiFuriten = false;
@@ -151,9 +167,106 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         bustEnabled = !bustEnabled;
     }
 
+    public boolean isRiichiKanHandShapeRuleEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && riichiKanHandShapeRuleEnabled;
+    }
+
+    public void toggleRiichiKanHandShapeRuleEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            riichiKanHandShapeRuleEnabled = false;
+            return;
+        }
+        riichiKanHandShapeRuleEnabled = !riichiKanHandShapeRuleEnabled;
+    }
+
+    public boolean isRiichiKanWaitShapeRuleEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && riichiKanWaitShapeRuleEnabled;
+    }
+
+    public void toggleRiichiKanWaitShapeRuleEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            riichiKanWaitShapeRuleEnabled = false;
+            return;
+        }
+        riichiKanWaitShapeRuleEnabled = !riichiKanWaitShapeRuleEnabled;
+    }
+
+    public boolean isRiichiKanSokanRuleEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && riichiKanSokanRuleEnabled;
+    }
+
+    public void toggleRiichiKanSokanRuleEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            riichiKanSokanRuleEnabled = false;
+            return;
+        }
+        riichiKanSokanRuleEnabled = !riichiKanSokanRuleEnabled;
+    }
+
+    public boolean isAbortiveDrawKyuushuukyuuhaiEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && abortiveDrawKyuushuukyuuhaiEnabled;
+    }
+
+    public void toggleAbortiveDrawKyuushuukyuuhaiEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            abortiveDrawKyuushuukyuuhaiEnabled = false;
+            return;
+        }
+        abortiveDrawKyuushuukyuuhaiEnabled = !abortiveDrawKyuushuukyuuhaiEnabled;
+    }
+
+    public boolean isAbortiveDrawSuufonRendaEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && abortiveDrawSuufonRendaEnabled;
+    }
+
+    public void toggleAbortiveDrawSuufonRendaEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            abortiveDrawSuufonRendaEnabled = false;
+            return;
+        }
+        abortiveDrawSuufonRendaEnabled = !abortiveDrawSuufonRendaEnabled;
+    }
+
+    public boolean isAbortiveDrawSuukaikanEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && abortiveDrawSuukaikanEnabled;
+    }
+
+    public void toggleAbortiveDrawSuukaikanEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            abortiveDrawSuukaikanEnabled = false;
+            return;
+        }
+        abortiveDrawSuukaikanEnabled = !abortiveDrawSuukaikanEnabled;
+    }
+
+    public boolean isAbortiveDrawSuuchaRiichiEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && abortiveDrawSuuchaRiichiEnabled;
+    }
+
+    public void toggleAbortiveDrawSuuchaRiichiEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            abortiveDrawSuuchaRiichiEnabled = false;
+            return;
+        }
+        abortiveDrawSuuchaRiichiEnabled = !abortiveDrawSuuchaRiichiEnabled;
+    }
+
+    public boolean isAbortiveDrawSanchahouEnabled() {
+        return ruleSet.getVariant() == MahjongVariant.RIICHI && abortiveDrawSanchahouEnabled;
+    }
+
+    public void toggleAbortiveDrawSanchahouEnabled() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+            abortiveDrawSanchahouEnabled = false;
+            return;
+        }
+        abortiveDrawSanchahouEnabled = !abortiveDrawSanchahouEnabled;
+    }
+
     public void toggleShowcaseMode() {
         showcaseModeEnabled = !showcaseModeEnabled;
         debugRoundLoaded = false;
+        wallDebugInitialDrawCount = 0;
         startNewRound();
     }
 
@@ -302,8 +415,9 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
                 && localSeat.getDrawnTile() != null
                 && !localSeat.isRiichiDeclared()
                 && !localSeat.isPseudoRiichiArmed()
-                && !localSeat.hasOpenMelds()
+                && !localSeat.hasOpenCalls()
                 && localSeat.getScore() >= 1000
+                && wall.getRemainingCount() > 4
                 && !getLocalRiichiDiscardOptions().isEmpty();
     }
 
@@ -319,6 +433,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     public boolean canLocalAbortiveDraw() {
         MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
         return ruleSet.getVariant() == MahjongVariant.RIICHI
+                && abortiveDrawKyuushuukyuuhaiEnabled
                 && !pendingActionState.isOpen()
                 && !roundOver
                 && !matchFinished
@@ -510,10 +625,14 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             return;
         }
 
+        boolean skippingTsumo = canLocalTsumo();
         boolean declaringDoubleRiichi = localSeat.isPseudoRiichiArmed() && canDeclareDoubleRiichi(localSeat);
         int discarded = localSeat.getDrawnTile() != null
                 ? localSeat.discardFromHand(handIndex, operator)
                 : localSeat.discardAfterOpenCall(handIndex);
+        if (skippingTsumo) {
+            markSkippedLocalWinningChance();
+        }
         if (localSeat.didJustDeclareRiichi()) {
             localSeat.setDoubleRiichiDeclared(declaringDoubleRiichi);
             localSeat.setIppatsuEligible(true);
@@ -527,6 +646,10 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
         lastDiscardTile = discarded;
         updateLastAction(localPlayerSide, lastActionType);
+        if (shouldTriggerSuuchaRiichiAbortiveDraw()) {
+            finishAbortiveDraw("四家立直", "四家立直");
+            return;
+        }
         pendingActionState.clear();
         advanceToNextTurn();
     }
@@ -546,8 +669,12 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             message = "当前不能模切立直";
             return;
         }
+        boolean skippingTsumo = canLocalTsumo();
         boolean declaringDoubleRiichi = localSeat.isPseudoRiichiArmed() && canDeclareDoubleRiichi(localSeat);
         int discarded = localSeat.discardDrawnTile(operator);
+        if (skippingTsumo) {
+            markSkippedLocalWinningChance();
+        }
         if (localSeat.didJustDeclareRiichi()) {
             localSeat.setDoubleRiichiDeclared(declaringDoubleRiichi);
             localSeat.setIppatsuEligible(true);
@@ -561,6 +688,10 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
         lastDiscardTile = discarded;
         updateLastAction(localPlayerSide, lastActionType);
+        if (shouldTriggerSuuchaRiichiAbortiveDraw()) {
+            finishAbortiveDraw("四家立直", "四家立直");
+            return;
+        }
         pendingActionState.clear();
         advanceToNextTurn();
     }
@@ -682,6 +813,10 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
         lastDiscardTile = discarded;
         updateLastAction(currentTurnSide, lastActionType);
+        if (shouldTriggerSuuchaRiichiAbortiveDraw()) {
+            finishAbortiveDraw("四家立直", "四家立直");
+            return;
+        }
         if (!openPendingActionWindowIfNeeded(currentTurnSide, discarded)) {
             advanceToNextTurn();
         }
@@ -744,6 +879,10 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
         lastDiscardTile = discarded;
         updateLastAction(currentTurnSide, lastActionType);
+        if (shouldTriggerSuuchaRiichiAbortiveDraw()) {
+            finishAbortiveDraw("四家立直", "四家立直");
+            return;
+        }
         if (!openPendingActionWindowIfNeeded(currentTurnSide, discarded)) {
             advanceToNextTurn();
         }
@@ -891,6 +1030,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         pendingActionState.clear();
         localSameTurnFuriten = false;
         localRiichiFuriten = false;
+        wallDebugInitialDrawCount = 0;
         clearLastAction();
         updateRoundLabel();
         applySeatWindsForDealer();
@@ -957,6 +1097,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
         if (drawnSeat != null) {
             currentTurnSide = drawnSeat;
+            wallDebugInitialDrawCount = 1;
             return;
         }
 
@@ -1064,11 +1205,11 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
     public boolean doesLocalCurrentTingTileHaveYaku(int tile) {
         MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
-        return canClosedHandWinWithYaku(localSeat.getConcealedTiles(), localSeat, tile);
+        return canClosedHandWinWithPreviewYaku(localSeat.getConcealedTiles(), localSeat, tile);
     }
 
     public boolean isLocalCurrentTingTileFuriten(int tile) {
-        return doesLocalCurrentTingTileHaveYaku(tile) && isLocalFuritenForTiles(List.of(tile));
+        return getLocalCurrentTingTiles().contains(tile) && isLocalCurrentTingFuriten();
     }
 
     /**
@@ -1086,8 +1227,8 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
      * @return 若当前为振听则返回 true
      */
     public boolean isLocalCurrentTingFuriten() {
-        List<Integer> winningTiles = getLocalCurrentWinningTiles();
-        return !winningTiles.isEmpty() && isLocalFuritenForTiles(winningTiles);
+        List<Integer> tingTiles = getLocalCurrentTingTiles();
+        return !tingTiles.isEmpty() && isLocalFuritenForTiles(tingTiles);
     }
 
     public List<Integer> getLocalWinningTilesAfterDiscardFromHand(int handIndex) {
@@ -1169,13 +1310,26 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     }
 
     public boolean isPreviewFuritenAfterDiscardFromHand(int handIndex) {
-        List<Integer> winningTiles = getLocalWinningTilesAfterDiscardFromHand(handIndex);
-        return !winningTiles.isEmpty() && isLocalFuritenForTiles(winningTiles);
+        MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
+        List<Integer> concealed = localSeat.getConcealedTiles();
+        if (handIndex < 0 || handIndex >= concealed.size()) {
+            return false;
+        }
+        List<Integer> tingTiles = getLocalTingTilesAfterDiscardFromHand(handIndex);
+        return !tingTiles.isEmpty()
+                && (wouldDiscardSkipLocalTsumo()
+                || isLocalFuritenForTilesAfterAddingDiscard(tingTiles, concealed.get(handIndex)));
     }
 
     public boolean isPreviewFuritenAfterDiscardDrawnTile() {
-        List<Integer> winningTiles = getLocalWinningTilesAfterDiscardDrawnTile();
-        return !winningTiles.isEmpty() && isLocalFuritenForTiles(winningTiles);
+        MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
+        if (localSeat.getDrawnTile() == null) {
+            return false;
+        }
+        List<Integer> tingTiles = getLocalTingTilesAfterDiscardDrawnTile();
+        return !tingTiles.isEmpty()
+                && (wouldDiscardSkipLocalTsumo()
+                || isLocalFuritenForTilesAfterAddingDiscard(tingTiles, localSeat.getDrawnTile()));
     }
 
     public boolean doesPreviewTingTileHaveYakuAfterDiscardFromHand(int handIndex, int tile) {
@@ -1191,7 +1345,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         } else if (!localSeat.isPendingDiscardAfterCall()) {
             return false;
         }
-        return canClosedHandWinWithYaku(simulatedClosed, localSeat, tile);
+        return canClosedHandWinWithPreviewYaku(simulatedClosed, localSeat, tile);
     }
 
     public boolean doesPreviewTingTileHaveYakuAfterDiscardDrawnTile(int tile) {
@@ -1199,17 +1353,17 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         if (localSeat.getDrawnTile() == null || localSeat.isPendingDiscardAfterCall()) {
             return false;
         }
-        return canClosedHandWinWithYaku(localSeat.getConcealedTiles(), localSeat, tile);
+        return canClosedHandWinWithPreviewYaku(localSeat.getConcealedTiles(), localSeat, tile);
     }
 
     public boolean isPreviewTingTileFuritenAfterDiscardFromHand(int handIndex, int tile) {
-        return doesPreviewTingTileHaveYakuAfterDiscardFromHand(handIndex, tile)
-                && isLocalFuritenForTiles(List.of(tile));
+        return getLocalTingTilesAfterDiscardFromHand(handIndex).contains(tile)
+                && isPreviewFuritenAfterDiscardFromHand(handIndex);
     }
 
     public boolean isPreviewTingTileFuritenAfterDiscardDrawnTile(int tile) {
-        return doesPreviewTingTileHaveYakuAfterDiscardDrawnTile(tile)
-                && isLocalFuritenForTiles(List.of(tile));
+        return getLocalTingTilesAfterDiscardDrawnTile().contains(tile)
+                && isPreviewFuritenAfterDiscardDrawnTile();
     }
 
     /**
@@ -1280,7 +1434,37 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         if (!checker.checkHu(operator.toArrayForCheck(closedTiles, winningTile), fixedMeldCount).isCanHu()) {
             return false;
         }
-        return evaluateClosedHandWin(closedTiles, seat, winningTile).getHan() > 0;
+        return hasRealYaku(evaluateClosedHandWin(closedTiles, seat, winningTile));
+    }
+
+    private boolean canClosedHandWinWithPreviewYaku(List<Integer> closedTiles, MultiPlayerSeatModel seat, int winningTile) {
+        if (canClosedHandWinWithYaku(closedTiles, seat, winningTile)) {
+            return true;
+        }
+        if (seat == null || !seat.isPseudoRiichiArmed()) {
+            return false;
+        }
+        int fixedMeldCount = seat.getFixedMeldCount();
+        int expectedClosedCount = 14 - fixedMeldCount * 3;
+        if (closedTiles == null || closedTiles.size() + 1 != expectedClosedCount) {
+            return false;
+        }
+        return checker.checkHu(operator.toArrayForCheck(closedTiles, winningTile), fixedMeldCount).isCanHu();
+    }
+
+    private boolean hasRealYaku(RiichiSettlementResult result) {
+        if (result == null) {
+            return false;
+        }
+        for (ScoringItem item : result.getScoringItems()) {
+            String displayName = item.getDisplayName();
+            if (!"宝牌".equals(displayName)
+                    && !"赤宝牌".equals(displayName)
+                    && !"里宝牌".equals(displayName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private RiichiSettlementResult evaluateClosedHandWin(List<Integer> closedTiles, MultiPlayerSeatModel seat, int winningTile) {
@@ -1469,6 +1653,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         pendingActionState.clear();
         clearAllIppatsuEligibility();
         updateLastAction(localPlayerSide, MultiPlayerActionType.GANG);
+        queueVoiceAction("kang");
         message = "你杠了 " + TilePrinter.toString(selectedKanTile);
         if (shouldTriggerSuukaikanAbortiveDraw()) {
             finishAbortiveDraw("四杠散了", "四杠散了");
@@ -1509,11 +1694,11 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
         getSeat(discardedSide).claimLatestRiverTile();
 
-        List<Integer> meldTiles = new ArrayList<>(removedTiles);
+        List<Integer> meldTiles = new ArrayList<>();
         meldTiles.add(discardedTile);
-        meldTiles.sort((a, b) -> Integer.compare(TileCatalog.getSortKey(a), TileCatalog.getSortKey(b)));
-        localSeat.addOpenMeld(new OpenMeld(meldTiles, "吃@" + discardedSide.name()));
-        localSeat.setRestrictedDiscardTilesAfterCall(buildChiRestrictedDiscards(discardedTile, normalizedSequence));
+        meldTiles.addAll(removedTiles);
+        localSeat.addOpenMeld(new OpenMeld(meldTiles, "吃@" + discardedSide.name(), discardedTile));
+        localSeat.setRestrictedDiscardTilesAfterCall(buildChiRestrictedDiscards(discardedTile, removedTiles));
         localSeat.beginDiscardAfterCall();
         currentTurnSide = localPlayerSide;
         pendingActionState.clear();
@@ -1589,6 +1774,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         pendingActionState.clear();
         clearAllIppatsuEligibility();
         updateLastAction(localPlayerSide, MultiPlayerActionType.GANG);
+        queueVoiceAction("kang");
         if (shouldTriggerSuukaikanAbortiveDraw()) {
             finishAbortiveDraw("四杠散了", "四杠散了");
             return;
@@ -1598,10 +1784,10 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
     private boolean canLocalRon(int discardedTile) {
         MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
-        List<Integer> currentWinningTiles = resolveWinningTilesForClosedHand(localSeat.getConcealedTiles(), localSeat);
+        List<Integer> currentTingTiles = resolveTingTilesForClosedHand(localSeat.getConcealedTiles(), localSeat);
         return canSeatWinWithYaku(localSeat, discardedTile, false, false)
-                && !currentWinningTiles.isEmpty()
-                && !isLocalFuritenForTiles(currentWinningTiles);
+                && !currentTingTiles.isEmpty()
+                && !isLocalFuritenForTiles(currentTingTiles);
     }
 
     private boolean canLocalRonIgnoringFuriten(int discardedTile) {
@@ -1621,9 +1807,33 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         return !resolveChiPatternsForSide(discardedSide, discardedTile).isEmpty();
     }
 
-    private List<Integer> buildChiRestrictedDiscards(int discardedTile, List<Integer> normalizedSequence) {
+    private List<Integer> buildChiRestrictedDiscards(int discardedTile, List<Integer> selectedHandTiles) {
         int normalizedDiscardedTile = TileCatalog.normalizeForRiichi(discardedTile);
-        List<Integer> fullSequence = new ArrayList<>(normalizedSequence);
+        List<Integer> restricted = new ArrayList<>();
+        restricted.add(normalizedDiscardedTile);
+        if (selectedHandTiles == null || selectedHandTiles.size() != 2) {
+            return restricted;
+        }
+
+        List<Integer> sortedHandTiles = new ArrayList<>();
+        for (Integer tile : selectedHandTiles) {
+            if (tile != null) {
+                sortedHandTiles.add(TileCatalog.normalizeForRiichi(tile));
+            }
+        }
+        sortedHandTiles.sort(Integer::compareTo);
+        if (sortedHandTiles.size() != 2) {
+            return restricted;
+        }
+
+        int first = sortedHandTiles.get(0);
+        int second = sortedHandTiles.get(1);
+
+        if (first + 1 == normalizedDiscardedTile && normalizedDiscardedTile + 1 == second) {
+            return restricted;
+        }
+
+        List<Integer> fullSequence = new ArrayList<>(sortedHandTiles);
         fullSequence.add(normalizedDiscardedTile);
         fullSequence.sort(Integer::compareTo);
         if (fullSequence.size() != 3) {
@@ -1631,11 +1841,8 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
 
         int min = fullSequence.get(0);
-        int middle = fullSequence.get(1);
         int max = fullSequence.get(2);
         int suitBase = (min / 10) * 10;
-        List<Integer> restricted = new ArrayList<>();
-        restricted.add(normalizedDiscardedTile);
         if (normalizedDiscardedTile == min) {
             int upper = max + 1;
             if (upper / 10 == suitBase / 10 && upper % 10 <= 9) {
@@ -1645,15 +1852,6 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             int lower = min - 1;
             if (lower / 10 == suitBase / 10 && lower % 10 >= 1) {
                 restricted.add(lower);
-            }
-        } else if (normalizedDiscardedTile == middle) {
-            int lower = min - 1;
-            int upper = max + 1;
-            if (lower / 10 == suitBase / 10 && lower % 10 >= 1) {
-                restricted.add(lower);
-            }
-            if (upper / 10 == suitBase / 10 && upper % 10 <= 9) {
-                restricted.add(upper);
             }
         }
         return restricted;
@@ -1703,7 +1901,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
     private List<String> getLocalRiichiDiscardOptions() {
         MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
-        if (localSeat.getDrawnTile() == null || localSeat.hasOpenMelds()) {
+        if (localSeat.getDrawnTile() == null || localSeat.hasOpenCalls()) {
             return List.of();
         }
 
@@ -1776,8 +1974,102 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
                 operator.toArrayForCheck(simulatedClosedHand, null),
                 localSeat.getFixedMeldCount() + 1
         );
-        return new ArrayList<>(currentWaits).equals(new ArrayList<>(waitsAfterGang))
-                || new java.util.HashSet<>(currentWaits).equals(new java.util.HashSet<>(waitsAfterGang));
+        boolean waitsUnchanged = new java.util.HashSet<>(currentWaits).equals(new java.util.HashSet<>(waitsAfterGang));
+        if (!waitsUnchanged) {
+            return false;
+        }
+        if (isRiichiKanHandShapeRuleEnabled()
+                && changesRiichiKanHandShape(localSeat, gangTile)) {
+            return false;
+        }
+        if (isRiichiKanWaitShapeRuleEnabled()
+                && changesRiichiKanWaitShape(localSeat, gangTile)) {
+            return false;
+        }
+        if (isRiichiKanSokanRuleEnabled()
+                && causesRiichiKanSokan(localSeat, gangTile)) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean causesRiichiKanSokan(MultiPlayerSeatModel localSeat, int gangTile) {
+        if (localSeat == null || localSeat.getDrawnTile() == null) {
+            return false;
+        }
+
+        int normalizedGangTile = TileCatalog.normalizeForRiichi(gangTile);
+        if (!TileCatalog.isSuitTile(normalizedGangTile)) {
+            return true;
+        }
+
+        List<Integer> fullHand = new ArrayList<>(localSeat.getConcealedTiles());
+        fullHand.add(localSeat.getDrawnTile());
+        if (countNormalizedTile(fullHand, normalizedGangTile) < 4) {
+            return false;
+        }
+
+        return couldTileParticipateInSequence(fullHand, normalizedGangTile);
+    }
+
+    private boolean changesRiichiKanHandShape(MultiPlayerSeatModel localSeat, int gangTile) {
+        if (localSeat == null || localSeat.getDrawnTile() == null) {
+            return false;
+        }
+        int normalizedGangTile = TileCatalog.normalizeForRiichi(gangTile);
+        List<Integer> currentWaits = resolveTingTilesForClosedHand(localSeat.getConcealedTiles(), localSeat);
+        Set<String> roleKinds = new HashSet<>();
+        for (int wait : currentWaits) {
+            roleKinds.addAll(resolveGangTileRoleKinds(
+                    collectRiichiKanStandardPatterns(localSeat.getConcealedTiles(), localSeat.getFixedMeldCount(), wait),
+                    normalizedGangTile
+            ));
+        }
+        return roleKinds.contains("PAIR") && roleKinds.contains("TRIPLET");
+    }
+
+    private boolean changesRiichiKanWaitShape(MultiPlayerSeatModel localSeat, int gangTile) {
+        if (localSeat == null || localSeat.getDrawnTile() == null) {
+            return false;
+        }
+        List<Integer> currentClosedHand = new ArrayList<>(localSeat.getConcealedTiles());
+        List<Integer> closedAfterGang = buildClosedHandAfterConcealedKan(localSeat, gangTile);
+        if (closedAfterGang == null) {
+            return false;
+        }
+
+        Map<Integer, Set<String>> waitTypesBefore = resolveWaitTypeMap(
+                currentClosedHand,
+                localSeat.getFixedMeldCount()
+        );
+        Map<Integer, Set<String>> waitTypesAfter = resolveWaitTypeMap(
+                closedAfterGang,
+                localSeat.getFixedMeldCount() + 1
+        );
+        return !waitTypesBefore.equals(waitTypesAfter);
+    }
+
+    private boolean couldTileParticipateInSequence(List<Integer> tiles, int normalizedTile) {
+        if (tiles == null || !TileCatalog.isSuitTile(normalizedTile)) {
+            return false;
+        }
+
+        int[] counts = new int[40];
+        for (int tile : tiles) {
+            counts[TileCatalog.normalizeForRiichi(tile)]++;
+        }
+
+        int rank = normalizedTile % 10;
+        if (rank >= 3 && counts[normalizedTile - 2] > 0 && counts[normalizedTile - 1] > 0) {
+            return true;
+        }
+        if (rank >= 2 && rank <= 8 && counts[normalizedTile - 1] > 0 && counts[normalizedTile + 1] > 0) {
+            return true;
+        }
+        if (rank <= 7 && counts[normalizedTile + 1] > 0 && counts[normalizedTile + 2] > 0) {
+            return true;
+        }
+        return false;
     }
 
     private int countNormalizedTile(List<Integer> tiles, int normalizedTile) {
@@ -1790,11 +2082,243 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         return count;
     }
 
+    private List<Integer> buildClosedHandAfterConcealedKan(MultiPlayerSeatModel seat, int gangTile) {
+        if (seat == null || seat.getDrawnTile() == null) {
+            return null;
+        }
+        List<Integer> simulatedClosedHand = new ArrayList<>(seat.getConcealedTiles());
+        simulatedClosedHand.add(seat.getDrawnTile());
+        int removed = 0;
+        for (int i = simulatedClosedHand.size() - 1; i >= 0; i--) {
+            if (TileCatalog.normalizeForRiichi(simulatedClosedHand.get(i)) == gangTile) {
+                simulatedClosedHand.remove(i);
+                removed++;
+                if (removed == 4) {
+                    break;
+                }
+            }
+        }
+        return removed == 4 ? simulatedClosedHand : null;
+    }
+
+    private Map<Integer, Set<String>> resolveWaitTypeMap(List<Integer> closedTiles, int fixedMeldCount) {
+        Map<Integer, Set<String>> waitTypeMap = new HashMap<>();
+        if (closedTiles == null) {
+            return waitTypeMap;
+        }
+        List<Integer> waits = checker.getTingTiles(operator.toArrayForCheck(closedTiles, null), fixedMeldCount);
+        for (int wait : waits) {
+            List<RiichiKanPattern> patterns = collectRiichiKanStandardPatterns(closedTiles, fixedMeldCount, wait);
+            if (patterns.isEmpty()) {
+                waitTypeMap.put(wait, Set.of("SPECIAL"));
+                continue;
+            }
+            Set<String> waitTypes = new HashSet<>();
+            for (RiichiKanPattern pattern : patterns) {
+                waitTypes.add(pattern.resolveWaitType(wait));
+            }
+            waitTypeMap.put(wait, waitTypes);
+        }
+        return waitTypeMap;
+    }
+
+    private Set<String> resolveGangTileRoleKinds(List<RiichiKanPattern> patterns, int gangTile) {
+        Set<String> roles = new HashSet<>();
+        for (RiichiKanPattern pattern : patterns) {
+            roles.addAll(pattern.resolveGangTileRoles(gangTile));
+        }
+        return roles;
+    }
+
+    private List<RiichiKanPattern> collectRiichiKanStandardPatterns(List<Integer> closedTiles, int fixedMeldCount, Integer winningTile) {
+        List<RiichiKanPattern> patterns = new ArrayList<>();
+        if (closedTiles == null) {
+            return patterns;
+        }
+        List<Integer> tiles = new ArrayList<>(closedTiles);
+        if (winningTile != null) {
+            tiles.add(winningTile);
+        }
+        int expectedTileCount = 13 - fixedMeldCount * 3 + (winningTile == null ? 0 : 1);
+        if (tiles.size() != expectedTileCount) {
+            return patterns;
+        }
+
+        int[] counts = new int[38];
+        for (int tile : tiles) {
+            counts[TileCatalog.normalizeForRiichi(tile)]++;
+        }
+
+        int targetClosedMeldCount = 4 - fixedMeldCount;
+        Set<String> seen = new HashSet<>();
+        for (int tile = 1; tile < counts.length; tile++) {
+            if (counts[tile] >= 2) {
+                counts[tile] -= 2;
+                collectRiichiKanPatternsRecursive(counts, targetClosedMeldCount, tile, new ArrayList<>(), patterns, seen);
+                counts[tile] += 2;
+            }
+        }
+        return patterns;
+    }
+
+    private void collectRiichiKanPatternsRecursive(
+            int[] counts,
+            int remainingMelds,
+            int pairTile,
+            List<RiichiKanMeld> melds,
+            List<RiichiKanPattern> patterns,
+            Set<String> seen
+    ) {
+        if (remainingMelds == 0) {
+            if (findFirstNonZeroTile(counts) == -1) {
+                RiichiKanPattern pattern = new RiichiKanPattern(pairTile, melds);
+                if (seen.add(pattern.getSignature())) {
+                    patterns.add(pattern);
+                }
+            }
+            return;
+        }
+
+        int firstTile = findFirstNonZeroTile(counts);
+        if (firstTile == -1) {
+            return;
+        }
+
+        if (counts[firstTile] >= 3) {
+            counts[firstTile] -= 3;
+            melds.add(new RiichiKanMeld("TRIPLET", firstTile));
+            collectRiichiKanPatternsRecursive(counts, remainingMelds - 1, pairTile, melds, patterns, seen);
+            melds.remove(melds.size() - 1);
+            counts[firstTile] += 3;
+        }
+
+        if (canStartRiichiKanSequence(firstTile, counts)) {
+            counts[firstTile]--;
+            counts[firstTile + 1]--;
+            counts[firstTile + 2]--;
+            melds.add(new RiichiKanMeld("SEQUENCE", firstTile));
+            collectRiichiKanPatternsRecursive(counts, remainingMelds - 1, pairTile, melds, patterns, seen);
+            melds.remove(melds.size() - 1);
+            counts[firstTile]++;
+            counts[firstTile + 1]++;
+            counts[firstTile + 2]++;
+        }
+    }
+
+    private int findFirstNonZeroTile(int[] counts) {
+        for (int tile : TileCatalog.getBaseHuTiles()) {
+            if (counts[tile] > 0) {
+                return tile;
+            }
+        }
+        return -1;
+    }
+
+    private boolean canStartRiichiKanSequence(int tile, int[] counts) {
+        if (!TileCatalog.isSuitTile(tile)) {
+            return false;
+        }
+        int rank = tile % 10;
+        return rank <= 7 && counts[tile + 1] > 0 && counts[tile + 2] > 0;
+    }
+
+    private static class RiichiKanMeld {
+        private final String kind;
+        private final int baseTile;
+
+        private RiichiKanMeld(String kind, int baseTile) {
+            this.kind = kind;
+            this.baseTile = baseTile;
+        }
+
+        private boolean containsTile(int tile) {
+            if ("TRIPLET".equals(kind)) {
+                return baseTile == tile;
+            }
+            return baseTile <= tile && tile <= baseTile + 2;
+        }
+
+        private String getSignaturePart() {
+            return kind + ":" + baseTile;
+        }
+
+        private String resolveWaitType(int winningTile) {
+            if ("TRIPLET".equals(kind)) {
+                return "TRIPLET";
+            }
+            int rank = baseTile % 10;
+            if (winningTile == baseTile + 1) {
+                return "KANCHAN";
+            }
+            if (winningTile == baseTile) {
+                return rank == 7 ? "PENCHAN" : "RYANMEN";
+            }
+            if (winningTile == baseTile + 2) {
+                return rank == 1 ? "PENCHAN" : "RYANMEN";
+            }
+            return "SEQUENCE";
+        }
+    }
+
+    private static class RiichiKanPattern {
+        private final int pairTile;
+        private final List<RiichiKanMeld> melds;
+
+        private RiichiKanPattern(int pairTile, List<RiichiKanMeld> melds) {
+            this.pairTile = pairTile;
+            this.melds = new ArrayList<>(melds);
+        }
+
+        private String getSignature() {
+            List<String> parts = new ArrayList<>();
+            parts.add("PAIR:" + pairTile);
+            for (RiichiKanMeld meld : melds) {
+                parts.add(meld.getSignaturePart());
+            }
+            Collections.sort(parts);
+            return String.join("|", parts);
+        }
+
+        private Set<String> resolveGangTileRoles(int gangTile) {
+            Set<String> roles = new HashSet<>();
+            if (pairTile == gangTile) {
+                roles.add("PAIR");
+            }
+            for (RiichiKanMeld meld : melds) {
+                if (meld.containsTile(gangTile)) {
+                    roles.add(meld.kind);
+                }
+            }
+            return roles;
+        }
+
+        private String resolveWaitType(int winningTile) {
+            if (pairTile == winningTile) {
+                return "PAIR";
+            }
+            for (RiichiKanMeld meld : melds) {
+                if (meld.containsTile(winningTile)) {
+                    return meld.resolveWaitType(winningTile);
+                }
+            }
+            return "SPECIAL";
+        }
+    }
+
     private boolean canSeatWinWithYaku(MultiPlayerSeatModel seat, Integer winningTile, boolean tsumo, boolean rinshanWin) {
         if (!canSeatHu(seat, winningTile)) {
             return false;
         }
-        return evaluateSeatWin(seat, winningTile, tsumo, rinshanWin).getHan() > 0;
+        return hasRealYaku(evaluateSeatWin(seat, winningTile, tsumo, rinshanWin));
+    }
+
+    private boolean wouldDiscardSkipLocalTsumo() {
+        MultiPlayerSeatModel localSeat = getSeat(localPlayerSide);
+        return !pendingActionState.isOpen()
+                && currentTurnSide == localPlayerSide
+                && localSeat.getDrawnTile() != null
+                && !localSeat.isPendingDiscardAfterCall()
+                && canSeatWinWithYaku(localSeat, localSeat.getDrawnTile(), true, false);
     }
 
     private boolean canDeclareDoubleRiichi(MultiPlayerSeatModel seat) {
@@ -1847,6 +2371,27 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         }
 
         List<Integer> discardedTiles = getSeat(localPlayerSide).getDiscardedTiles();
+        for (int winningTile : winningTiles) {
+            int normalizedWinningTile = TileCatalog.normalizeForRiichi(winningTile);
+            for (int discardedTile : discardedTiles) {
+                if (TileCatalog.normalizeForRiichi(discardedTile) == normalizedWinningTile) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isLocalFuritenForTilesAfterAddingDiscard(List<Integer> winningTiles, int additionalDiscardedTile) {
+        if (winningTiles == null || winningTiles.isEmpty()) {
+            return false;
+        }
+        if (localRiichiFuriten || localSameTurnFuriten) {
+            return true;
+        }
+
+        List<Integer> discardedTiles = new ArrayList<>(getSeat(localPlayerSide).getDiscardedTiles());
+        discardedTiles.add(additionalDiscardedTile);
         for (int winningTile : winningTiles) {
             int normalizedWinningTile = TileCatalog.normalizeForRiichi(winningTile);
             for (int discardedTile : discardedTiles) {
@@ -2269,9 +2814,18 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             }
             handRows.add(new MultiPlayerWallDebugState.HandRow(
                     wind,
-                    matchedSeat == null ? List.of() : matchedSeat.getConcealedTiles()
+                    matchedSeat == null ? List.of() : matchedSeat.getInitialHandTiles()
             ));
         }
+
+        int openingHandTileCount = handRows.stream()
+                .mapToInt(row -> Math.min(13, row.getConcealedTiles().size()))
+                .sum();
+        List<Integer> initialLiveWallTiles = wall.getInitialLiveWallTiles();
+        int liveWallStartIndex = Math.min(openingHandTileCount, initialLiveWallTiles.size());
+        List<Integer> visibleLiveWallTiles = new ArrayList<>(initialLiveWallTiles.subList(liveWallStartIndex, initialLiveWallTiles.size()));
+        int visibleNormalDrawCount = Math.max(0, wall.getNormalDrawCount() - openingHandTileCount) + wallDebugInitialDrawCount;
+        visibleNormalDrawCount = Math.min(visibleNormalDrawCount, visibleLiveWallTiles.size());
 
         List<Integer> indicatorTiles = new ArrayList<>();
         indicatorTiles.addAll(wall.getAllDoraIndicators());
@@ -2279,8 +2833,8 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
 
         return new MultiPlayerWallDebugState(
                 handRows,
-                wall.getInitialLiveWallTiles(),
-                wall.getNormalDrawCount(),
+                visibleLiveWallTiles,
+                visibleNormalDrawCount,
                 wall.getRinshanDrawCount(),
                 wall.getDeadWallTilesInDebugOrder(),
                 indicatorTiles,
@@ -2515,6 +3069,22 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         return lastActionSerial;
     }
 
+    @Override
+    public String getPendingVoiceActionName() {
+        return pendingVoiceActionName;
+    }
+
+    @Override
+    public int getPendingVoiceActionSerial() {
+        return pendingVoiceActionSerial;
+    }
+
+    @Override
+    public void clearPendingVoiceAction() {
+        pendingVoiceActionName = null;
+        pendingVoiceActionSerial = 0;
+    }
+
     /**
      * 判断当前是否已经半庄结束。
      *
@@ -2619,12 +3189,22 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
         lastDiscardHandIndex = -1;
         lastDiscardWasDrawnTile = true;
         lastDiscardTile = null;
+        pendingVoiceActionName = null;
+        pendingVoiceActionSerial = 0;
     }
 
     private void updateLastAction(TableSide side, MultiPlayerActionType type) {
         lastActionSide = side;
         lastActionType = type == null ? MultiPlayerActionType.NONE : type;
         lastActionSerial++;
+    }
+
+    private void queueVoiceAction(String actionName) {
+        if (actionName == null || actionName.isBlank()) {
+            return;
+        }
+        pendingVoiceActionName = actionName;
+        pendingVoiceActionSerial = lastActionSerial + 1;
     }
 
     private void finishExhaustiveDraw(String resultMessage) {
@@ -2738,7 +3318,9 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     private boolean isAbortiveDrawResult() {
         return "九种九牌".equals(resultLabel)
                 || "四杠散了".equals(resultLabel)
-                || "四风连打".equals(resultLabel);
+                || "四风连打".equals(resultLabel)
+                || "四家立直".equals(resultLabel)
+                || "三家和了".equals(resultLabel);
     }
 
     private boolean isFirstTurnWithoutCalls() {
@@ -2783,7 +3365,9 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     }
 
     private boolean shouldTriggerSuufonRenda(int discardedTile) {
-        if (ruleSet.getVariant() != MahjongVariant.RIICHI || !isFirstTurnWithoutCalls()) {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI
+                || !abortiveDrawSuufonRendaEnabled
+                || !isFirstTurnWithoutCalls()) {
             return false;
         }
         int normalizedTile = TileCatalog.normalizeForRiichi(discardedTile);
@@ -2803,7 +3387,7 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
     }
 
     private boolean shouldTriggerSuukaikanAbortiveDraw() {
-        if (ruleSet.getVariant() != MahjongVariant.RIICHI) {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI || !abortiveDrawSuukaikanEnabled) {
             return false;
         }
         int totalKanCount = 0;
@@ -2816,6 +3400,18 @@ public class MultiPlayerGameModel implements MultiPlayerTableRuntime {
             }
         }
         return totalKanCount >= 4 && kanOwnerCount >= 2;
+    }
+
+    private boolean shouldTriggerSuuchaRiichiAbortiveDraw() {
+        if (ruleSet.getVariant() != MahjongVariant.RIICHI || !abortiveDrawSuuchaRiichiEnabled) {
+            return false;
+        }
+        for (MultiPlayerSeatModel seat : seats.values()) {
+            if (!seat.isRiichiDeclared()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean isTerminalOrHonorTile(int tile) {

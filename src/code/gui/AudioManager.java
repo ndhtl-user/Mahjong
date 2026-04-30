@@ -1,9 +1,12 @@
 package gui;
 
 import javafx.scene.media.AudioClip;
+import javafx.scene.media.Media;
+import javafx.scene.media.MediaPlayer;
 import model.Wind;
 import win.ScoringItem;
 
+import java.util.ArrayList;
 import java.io.File;
 import java.util.HashMap;
 import java.util.List;
@@ -16,6 +19,7 @@ public class AudioManager {
     private final File audioRoot = new File(System.getProperty("user.dir"), "src\\audio");
     private final Map<String, AudioClip> clipCache = new HashMap<>();
     private final Map<String, String> yakuVoiceMap = createYakuVoiceMap();
+    private final List<MediaPlayer> activeVoicePlayers = new ArrayList<>();
 
     public void playDiscard() {
         playActionClip("mahjong-drop.mp3");
@@ -65,14 +69,49 @@ public class AudioManager {
     }
 
     public void playYakuVoice(ScoringItem item, Wind seatWind, Wind prevailingWind, List<ScoringItem> allItems) {
+        playYakuVoice(item, seatWind, prevailingWind, allItems, null);
+    }
+
+    public void playYakuVoice(ScoringItem item, Wind seatWind, Wind prevailingWind, List<ScoringItem> allItems, Runnable onFinished) {
         if (item == null || item.isYakuman() == false && item.getHan() <= 0) {
+            if (onFinished != null) {
+                onFinished.run();
+            }
             return;
         }
         String fileName = resolveYakuVoiceFileName(item, seatWind, prevailingWind, allItems);
         if (fileName == null || fileName.isBlank()) {
+            if (onFinished != null) {
+                onFinished.run();
+            }
             return;
         }
-        playClip(new File(new File(audioRoot, "yaku"), fileName));
+        playVoiceClip(new File(new File(audioRoot, "yaku"), fileName), onFinished);
+    }
+
+    public void stopAll() {
+        for (AudioClip clip : clipCache.values()) {
+            if (clip == null) {
+                continue;
+            }
+            try {
+                clip.stop();
+            } catch (Throwable ignored) {
+                // 静默跳过，避免退出桌面时因为音频模块状态影响 UI。
+            }
+        }
+        for (MediaPlayer player : new ArrayList<>(activeVoicePlayers)) {
+            if (player == null) {
+                continue;
+            }
+            try {
+                player.stop();
+                player.dispose();
+            } catch (Throwable ignored) {
+                // 静默跳过。
+            }
+        }
+        activeVoicePlayers.clear();
     }
 
     private void playActionClip(String fileName) {
@@ -93,6 +132,38 @@ public class AudioManager {
             clip.play();
         } catch (Throwable ignored) {
             // 若当前运行环境未启用 javafx.media，静默跳过，不影响桌面逻辑。
+        }
+    }
+
+    private void playVoiceClip(File file, Runnable onFinished) {
+        if (file == null || !file.exists()) {
+            if (onFinished != null) {
+                onFinished.run();
+            }
+            return;
+        }
+        try {
+            MediaPlayer player = new MediaPlayer(new Media(file.toURI().toString()));
+            activeVoicePlayers.add(player);
+            Runnable finish = () -> {
+                try {
+                    player.stop();
+                    player.dispose();
+                } catch (Throwable ignored) {
+                    // 静默跳过。
+                }
+                activeVoicePlayers.remove(player);
+                if (onFinished != null) {
+                    onFinished.run();
+                }
+            };
+            player.setOnEndOfMedia(finish);
+            player.setOnError(finish);
+            player.play();
+        } catch (Throwable ignored) {
+            if (onFinished != null) {
+                onFinished.run();
+            }
         }
     }
 
@@ -148,14 +219,11 @@ public class AudioManager {
     private String resolveYakuVoiceFileName(ScoringItem item, Wind seatWind, Wind prevailingWind, List<ScoringItem> allItems) {
         String displayName = item.getDisplayName();
         if ("役牌 门风牌".equals(displayName)) {
-            if (seatWind == prevailingWind && containsScoringItem(allItems, "役牌 场风牌")) {
-                return resolveDoubleWindVoiceFileName(seatWind);
-            }
             return resolveWindVoiceFileName(seatWind);
         }
         if ("役牌 场风牌".equals(displayName)) {
             if (seatWind == prevailingWind && containsScoringItem(allItems, "役牌 门风牌")) {
-                return null;
+                return resolveDoubleWindVoiceFileName(prevailingWind);
             }
             return resolveWindVoiceFileName(prevailingWind);
         }
@@ -179,10 +247,10 @@ public class AudioManager {
             return null;
         }
         return switch (wind) {
-            case EAST -> "east.mp3";
-            case SOUTH -> "south.mp3";
-            case WEST -> "west.mp3";
-            case NORTH -> "north.mp3";
+            case EAST -> "1-yaku_east.mp3";
+            case SOUTH -> "1-yaku_south.mp3";
+            case WEST -> "1-yaku_west.mp3";
+            case NORTH -> "1-yaku_north.mp3";
         };
     }
 
@@ -191,10 +259,10 @@ public class AudioManager {
             return null;
         }
         return switch (wind) {
-            case EAST -> "double_east.mp3";
-            case SOUTH -> "double_south.mp3";
-            case WEST -> "double_west.mp3";
-            case NORTH -> "double_north.mp3";
+            case EAST -> "1-yaku_double_east.mp3";
+            case SOUTH -> "1-yaku_double_south.mp3";
+            case WEST -> "1-yaku_double_west.mp3";
+            case NORTH -> "1-yaku_double_north.mp3";
         };
     }
 }
