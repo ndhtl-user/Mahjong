@@ -45,4 +45,11 @@ public interface Yaku {
      * @return 役种的简要说明
      */
     String getDescription();
+
+    /**
+     * 判断是否是古役
+     *
+     * @return 若是古役则返回 true
+     */
+    boolean isLocalYaku();
 }

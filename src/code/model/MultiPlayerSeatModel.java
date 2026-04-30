@@ -25,6 +25,7 @@ public class MultiPlayerSeatModel {
     private Wind seatWind;
     private final boolean localPlayer;
     private final List<Integer> concealedTiles = new ArrayList<>();
+    private final List<Integer> initialHandTiles = new ArrayList<>();
     private final List<Integer> riverTiles = new ArrayList<>();
     private final List<Integer> discardedTiles = new ArrayList<>();
     private final List<OpenMeld> openMelds = new ArrayList<>();
@@ -120,6 +121,10 @@ public class MultiPlayerSeatModel {
 
     public List<Integer> getConcealedTiles() {
         return new ArrayList<>(concealedTiles);
+    }
+
+    public List<Integer> getInitialHandTiles() {
+        return new ArrayList<>(initialHandTiles);
     }
 
     public List<Integer> getRiverTiles() {
@@ -265,6 +270,7 @@ public class MultiPlayerSeatModel {
      */
     public void resetForRound() {
         concealedTiles.clear();
+        initialHandTiles.clear();
         riverTiles.clear();
         discardedTiles.clear();
         openMelds.clear();
@@ -289,6 +295,7 @@ public class MultiPlayerSeatModel {
      */
     public void loadDebugHand(List<Integer> debugTiles) {
         concealedTiles.clear();
+        initialHandTiles.clear();
         drawnTile = null;
         pendingDiscardAfterCall = false;
 
@@ -302,6 +309,7 @@ public class MultiPlayerSeatModel {
         }
         concealedTiles.addAll(handTiles);
         concealedTiles.sort((a, b) -> Integer.compare(TileCatalog.getSortKey(a), TileCatalog.getSortKey(b)));
+        initialHandTiles.addAll(concealedTiles);
     }
 
     /**
@@ -337,7 +345,9 @@ public class MultiPlayerSeatModel {
      */
     public void dealInitialHand(TileOperator operator, Wall wall) {
         concealedTiles.clear();
+        initialHandTiles.clear();
         operator.dealInitialHand(concealedTiles, wall);
+        initialHandTiles.addAll(concealedTiles);
         drawnTile = null;
         restrictedDiscardTilesAfterCall.clear();
     }
@@ -470,6 +480,21 @@ public class MultiPlayerSeatModel {
      */
     public boolean hasOpenMelds() {
         return !openMelds.isEmpty();
+    }
+
+    /**
+     * 判断当前是否已有会破坏门清状态的明副露。
+     * 暗杠仍视为门清，不应阻止后续立直判断。
+     *
+     * @return 若存在吃、碰、明杠或加杠则返回 true
+     */
+    public boolean hasOpenCalls() {
+        for (OpenMeld meld : openMelds) {
+            if (!meld.isConcealedKan()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

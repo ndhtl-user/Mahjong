@@ -22,6 +22,7 @@ public class RiichiYakuEvaluator {
     private static final int[] WIND_TILES = {31, 32, 33, 34};
     private static final int YAKUMAN_HAN = 13;
     private static final int DOUBLE_YAKUMAN_HAN = 26;
+    private static final int[] RED_TILES = {21, 25, 27, 29, 37};
 
     /**
      * 对当前和牌牌组进行基础结算。
@@ -246,7 +247,7 @@ public class RiichiYakuEvaluator {
         if (ippatsu) {
             evaluation.detectedYakus.add(RiichiYaku.IPPATSU);
         }
-        if (tsumo && menzen) {
+        if (tsumo && menzen && !firstTurnSelfDrawWin) {
             evaluation.detectedYakus.add(RiichiYaku.MENZEN_TSUMO);
         }
         if (rinshanWin) {

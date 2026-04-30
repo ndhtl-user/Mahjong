@@ -17,6 +17,38 @@ public interface MultiPlayerTableRuntime {
 
     void toggleBustEnabled();
 
+    boolean isRiichiKanHandShapeRuleEnabled();
+
+    void toggleRiichiKanHandShapeRuleEnabled();
+
+    boolean isRiichiKanWaitShapeRuleEnabled();
+
+    void toggleRiichiKanWaitShapeRuleEnabled();
+
+    boolean isRiichiKanSokanRuleEnabled();
+
+    void toggleRiichiKanSokanRuleEnabled();
+
+    boolean isAbortiveDrawKyuushuukyuuhaiEnabled();
+
+    void toggleAbortiveDrawKyuushuukyuuhaiEnabled();
+
+    boolean isAbortiveDrawSuufonRendaEnabled();
+
+    void toggleAbortiveDrawSuufonRendaEnabled();
+
+    boolean isAbortiveDrawSuukaikanEnabled();
+
+    void toggleAbortiveDrawSuukaikanEnabled();
+
+    boolean isAbortiveDrawSuuchaRiichiEnabled();
+
+    void toggleAbortiveDrawSuuchaRiichiEnabled();
+
+    boolean isAbortiveDrawSanchahouEnabled();
+
+    void toggleAbortiveDrawSanchahouEnabled();
+
     boolean isRiichiStickVisible(TableSide side);
 
     boolean isLocalTurn();
@@ -112,6 +144,12 @@ public interface MultiPlayerTableRuntime {
     MultiPlayerActionType getLastActionType();
 
     int getLastActionSerial();
+
+    String getPendingVoiceActionName();
+
+    int getPendingVoiceActionSerial();
+
+    void clearPendingVoiceAction();
 
     int getLastDiscardHandIndex();
 
